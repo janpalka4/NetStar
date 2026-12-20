@@ -79,6 +79,19 @@ public sealed class CSharpSolutionAnalyzer : IDisposable
             Completed: 0,
             Total: null));
 
+        _tasks?.Report(new BackgroundTaskInfo(
+            TaskId,
+            "Roslyn",
+            "Loading references...",
+            Completed: 0,
+            Total: null));
+
+        var packageRefs = ProjectAssetsReferenceLoader.DiscoverReferenceAssemblies(solutionRoot);
+        if (packageRefs.Count > 0)
+        {
+            _workspaceService.SetAdditionalReferences(packageRefs);
+        }
+
         var csFiles = CSharpAnalysisCache.DiscoverCSharpFiles(solutionRoot);
         var total = csFiles.Count;
 
@@ -208,6 +221,7 @@ public sealed class CSharpSolutionAnalyzer : IDisposable
             _diagnosticProvider.EnableSemanticDiagnostics = false;
         }
         _workspaceService.ClearDocuments();
+        _workspaceService.SetAdditionalReferences([]);
     }
 
     public void Dispose()

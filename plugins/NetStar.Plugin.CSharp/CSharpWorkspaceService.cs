@@ -16,6 +16,9 @@ public sealed class CSharpWorkspaceService : IDisposable
     private readonly AdhocWorkspace _workspace = new();
     private readonly ProjectId _projectId;
     private readonly DocumentId _implicitUsingsDocumentId;
+    private readonly IReadOnlyList<MetadataReference> _defaultReferences;
+    private readonly HashSet<string> _defaultReferenceNames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _additionalReferencePaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (DocumentId RoslynId, int Version)> _documentsById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DocumentId> _documentsByPath = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
@@ -33,7 +36,15 @@ public sealed class CSharpWorkspaceService : IDisposable
     public CSharpWorkspaceService()
     {
         _projectId = ProjectId.CreateNewId("NetStar.CSharp.Analysis");
-        var references = CreateDefaultReferences();
+        _defaultReferences = CreateDefaultReferences();
+        foreach (var reference in _defaultReferences)
+        {
+            if (reference is PortableExecutableReference pe && !string.IsNullOrEmpty(pe.FilePath))
+            {
+                _defaultReferenceNames.Add(Path.GetFileName(pe.FilePath));
+            }
+        }
+
         var projectInfo = ProjectInfo.Create(
             _projectId,
             VersionStamp.Create(),
@@ -42,7 +53,7 @@ public sealed class CSharpWorkspaceService : IDisposable
             language: LanguageNames.CSharp,
             parseOptions: new CSharpParseOptions(LanguageVersion.Latest),
             compilationOptions: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
-            metadataReferences: references);
+            metadataReferences: _defaultReferences);
 
         _workspace.AddProject(projectInfo);
 
@@ -146,6 +157,68 @@ public sealed class CSharpWorkspaceService : IDisposable
 
             var solution = _workspace.CurrentSolution.RemoveDocument(existing.RoslynId);
             _workspace.TryApplyChanges(solution);
+        }
+    }
+
+    /// <summary>
+    /// Updates the Roslyn project's NuGet / external metadata references (skipping duplicates of
+    /// core runtime assemblies already loaded from TPA to avoid CS0433 ambiguities).
+    /// </summary>
+    public void SetAdditionalReferences(IEnumerable<string> assemblyPaths)
+    {
+        ArgumentNullException.ThrowIfNull(assemblyPaths);
+
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var filtered = new List<string>();
+            var seenNames = new HashSet<string>(_defaultReferenceNames, StringComparer.OrdinalIgnoreCase);
+            foreach (var path in assemblyPaths)
+            {
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                {
+                    continue;
+                }
+
+                var fileName = Path.GetFileName(path);
+                if (!seenNames.Add(fileName))
+                {
+                    continue;
+                }
+
+                filtered.Add(path);
+            }
+
+            // Avoid unnecessary solution churn if the reference set didn't change.
+            if (filtered.Count == _additionalReferencePaths.Count &&
+                filtered.All(_additionalReferencePaths.Contains))
+            {
+                return;
+            }
+
+            var allRefs = new List<MetadataReference>(_defaultReferences.Count + filtered.Count);
+            allRefs.AddRange(_defaultReferences);
+
+            _additionalReferencePaths.Clear();
+            foreach (var path in filtered)
+            {
+                try
+                {
+                    allRefs.Add(MetadataReference.CreateFromFile(path));
+                    _additionalReferencePaths.Add(path);
+                }
+                catch
+                {
+                    // Ignore unreadable assemblies.
+                }
+            }
+
+            var updated = _workspace.CurrentSolution.WithProjectMetadataReferences(_projectId, allRefs);
+            _workspace.TryApplyChanges(updated);
         }
     }
 
