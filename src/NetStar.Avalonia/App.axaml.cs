@@ -51,6 +51,12 @@ public partial class App : Application
             Loc.Initialize(localization);
 
             var themeService = new ThemeService([appDataThemes]);
+            if (!string.IsNullOrWhiteSpace(uiSettings.ThemeId))
+            {
+                themeService.SetTheme(uiSettings.ThemeId);
+            }
+
+            themeService.ThemeChanged += (_, theme) => uiSettings.SetThemeId(theme.Id);
             _themeApplier = new AvaloniaThemeApplier(themeService);
             _themeApplier.Attach(this);
 

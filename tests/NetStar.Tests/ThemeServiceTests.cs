@@ -21,6 +21,15 @@ public sealed class ThemeServiceTests : IDisposable
         Assert.Equal(BuiltInThemes.DarkId, service.CurrentTheme.Id);
         Assert.Contains(service.AvailableThemes, t => t.Id == BuiltInThemes.DarkId);
         Assert.Contains(service.AvailableThemes, t => t.Id == BuiltInThemes.LightId);
+        Assert.Contains(service.AvailableThemes, t => t.Id == BuiltInThemes.CatppuccinMochaId);
+        Assert.Contains(service.AvailableThemes, t => t.Id == BuiltInThemes.CatppuccinLatteId);
+        Assert.Contains(service.AvailableThemes, t => t.Id == BuiltInThemes.DraculaId);
+        Assert.Contains(service.AvailableThemes, t => t.Id == BuiltInThemes.TokyoNightId);
+        Assert.Contains(service.AvailableThemes, t => t.Id == BuiltInThemes.NordId);
+        Assert.Contains(service.AvailableThemes, t => t.Id == BuiltInThemes.GruvboxDarkId);
+        Assert.Contains(service.AvailableThemes, t => t.Id == BuiltInThemes.HackermanId);
+        Assert.Contains(service.AvailableThemes, t => t.Id == BuiltInThemes.MatrixId);
+        Assert.Equal(10, service.AvailableThemes.Count);
         Assert.NotNull(BuiltInThemes.Dark.Icons);
         Assert.NotNull(BuiltInThemes.Light.Icons);
         Assert.Contains("folder", BuiltInThemes.Dark.Icons.Keys);
@@ -103,7 +112,7 @@ public sealed class ThemeServiceTests : IDisposable
 
         var service = new ThemeService([_tempDir]);
 
-        Assert.Equal(2, service.AvailableThemes.Count);
+        Assert.Equal(10, service.AvailableThemes.Count);
         Assert.Equal(BuiltInThemes.DarkId, service.CurrentTheme.Id);
     }
 

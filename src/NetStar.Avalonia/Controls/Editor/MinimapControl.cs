@@ -300,6 +300,18 @@ public sealed class MinimapControl : Control
     private void OnThemeChanged(object? sender, ThemeDefinition e) =>
         global::Avalonia.Threading.Dispatcher.UIThread.Post(InvalidateThemeCache);
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (_themeService is not null)
+        {
+            _themeService.ThemeChanged -= OnThemeChanged;
+            _themeService.ThemeChanged += OnThemeChanged;
+        }
+
+        InvalidateThemeCache();
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);

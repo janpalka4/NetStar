@@ -2457,6 +2457,31 @@ public sealed class CodeEditorControl : Control
         EmitViewportChanged();
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (_themeService is not null)
+        {
+            _themeService.ThemeChanged -= OnThemeChanged;
+            _themeService.ThemeChanged += OnThemeChanged;
+        }
+
+        if (_uiSettings is not null)
+        {
+            _uiSettings.EditorFontChanged -= OnEditorFontChanged;
+            _uiSettings.EditorFontChanged += OnEditorFontChanged;
+            ApplyFont(_uiSettings.EditorFontFamily, _uiSettings.EditorFontSize);
+        }
+
+        if (_document is not null)
+        {
+            _document.ContentChanged -= OnDocumentContentChanged;
+            _document.ContentChanged += OnDocumentContentChanged;
+        }
+
+        InvalidateThemeCache();
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);

@@ -16,6 +16,7 @@ public sealed class UiSettingsService
     public const double DefaultEditorFontSize = 13.0;
     public const string DefaultEditorFontFamily = "JetBrains Mono";
     public const string DefaultLanguage = "en";
+    public const string DefaultThemeId = Themes.BuiltInThemes.DarkId;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -28,12 +29,14 @@ public sealed class UiSettingsService
     private string _editorFontFamily = DefaultEditorFontFamily;
     private double _editorFontSize = DefaultEditorFontSize;
     private string _language = DefaultLanguage;
+    private string _themeId = DefaultThemeId;
 
     public double UiScale => _uiScale;
     public string EditorFontFamily => _editorFontFamily;
     public double EditorFontSize => _editorFontSize;
     public EditorFontSettings EditorFont => new(_editorFontFamily, _editorFontSize);
     public string Language => _language;
+    public string ThemeId => _themeId;
 
     public event EventHandler<double>? UiScaleChanged;
     public event EventHandler<EditorFontSettings>? EditorFontChanged;
@@ -142,6 +145,23 @@ public sealed class UiSettingsService
         return _language;
     }
 
+    public string SetThemeId(string themeId, bool persist = true)
+    {
+        var normalized = string.IsNullOrWhiteSpace(themeId) ? DefaultThemeId : themeId.Trim();
+        if (string.Equals(_themeId, normalized, StringComparison.OrdinalIgnoreCase))
+        {
+            return _themeId;
+        }
+
+        _themeId = normalized;
+        if (persist)
+        {
+            Save();
+        }
+
+        return _themeId;
+    }
+
     public double IncreaseScale() => SetUiScale(_uiScale + ScaleStep);
 
     public double DecreaseScale() => SetUiScale(_uiScale - ScaleStep);
@@ -156,6 +176,7 @@ public sealed class UiSettingsService
             _editorFontFamily = DefaultEditorFontFamily;
             _editorFontSize = DefaultEditorFontSize;
             _language = DefaultLanguage;
+            _themeId = DefaultThemeId;
             return;
         }
 
@@ -167,6 +188,7 @@ public sealed class UiSettingsService
             _editorFontFamily = dto is null ? DefaultEditorFontFamily : NormalizeFontFamily(dto.EditorFontFamily);
             _editorFontSize = dto is null ? DefaultEditorFontSize : ClampFontSize(dto.EditorFontSize);
             _language = dto is null ? DefaultLanguage : Localization.BuiltInLocalizations.NormalizeCode(dto.Language);
+            _themeId = dto is null || string.IsNullOrWhiteSpace(dto.ThemeId) ? DefaultThemeId : dto.ThemeId.Trim();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -174,6 +196,7 @@ public sealed class UiSettingsService
             _editorFontFamily = DefaultEditorFontFamily;
             _editorFontSize = DefaultEditorFontSize;
             _language = DefaultLanguage;
+            _themeId = DefaultThemeId;
         }
     }
 
@@ -192,7 +215,8 @@ public sealed class UiSettingsService
                 UiScale = _uiScale,
                 EditorFontFamily = _editorFontFamily,
                 EditorFontSize = _editorFontSize,
-                Language = _language
+                Language = _language,
+                ThemeId = _themeId
             }, JsonOptions);
             File.WriteAllText(_storageFilePath, json);
         }
@@ -233,5 +257,6 @@ public sealed class UiSettingsService
         public string EditorFontFamily { get; set; } = DefaultEditorFontFamily;
         public double EditorFontSize { get; set; } = DefaultEditorFontSize;
         public string Language { get; set; } = DefaultLanguage;
+        public string ThemeId { get; set; } = DefaultThemeId;
     }
 }

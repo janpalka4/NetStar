@@ -88,6 +88,18 @@ public sealed class UiSettingsServiceTests : IDisposable
         Assert.Equal(UiSettingsService.DefaultEditorFontSize, reloaded.EditorFontSize);
     }
 
+    [Fact]
+    public void ThemeId_PersistsAcrossReloads()
+    {
+        var service = new UiSettingsService(_storagePath);
+        Assert.Equal(UiSettingsService.DefaultThemeId, service.ThemeId);
+
+        Assert.Equal("netstar.catppuccin-mocha", service.SetThemeId("  netstar.catppuccin-mocha  "));
+
+        var reloaded = new UiSettingsService(_storagePath);
+        Assert.Equal("netstar.catppuccin-mocha", reloaded.ThemeId);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))

@@ -48,6 +48,14 @@ public sealed partial class ThemeService : IThemeService
         _themes.Clear();
         _themes[BuiltInThemes.Dark.Id] = BuiltInThemes.Dark;
         _themes[BuiltInThemes.Light.Id] = BuiltInThemes.Light;
+        _themes[BuiltInThemes.CatppuccinMocha.Id] = BuiltInThemes.CatppuccinMocha;
+        _themes[BuiltInThemes.CatppuccinLatte.Id] = BuiltInThemes.CatppuccinLatte;
+        _themes[BuiltInThemes.Dracula.Id] = BuiltInThemes.Dracula;
+        _themes[BuiltInThemes.TokyoNight.Id] = BuiltInThemes.TokyoNight;
+        _themes[BuiltInThemes.Nord.Id] = BuiltInThemes.Nord;
+        _themes[BuiltInThemes.GruvboxDark.Id] = BuiltInThemes.GruvboxDark;
+        _themes[BuiltInThemes.Hackerman.Id] = BuiltInThemes.Hackerman;
+        _themes[BuiltInThemes.Matrix.Id] = BuiltInThemes.Matrix;
 
         foreach (var dir in _themeDirectories)
         {
