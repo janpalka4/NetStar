@@ -1,0 +1,85 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:NetStar.Avalonia.Controls"
+             x:Class="NetStar.Avalonia.Controls.SolutionExplorerControl"
+             Background="{DynamicResource Theme.Card}">
+
+  <Grid RowDefinitions="34,*">
+
+    <!-- Explorer Header -->
+    <Border Grid.Row="0"
+            BorderBrush="{DynamicResource Theme.Border}"
+            BorderThickness="0,0,0,1"
+            Padding="10,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="HeaderTitleText"
+                   Grid.Column="0"
+                   Classes="muted"
+                   Text="FILE EXPLORER"
+                   FontSize="11"
+                   FontWeight="SemiBold"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
+        <Button x:Name="RefreshButton"
+                Grid.Column="1"
+                Classes="ghost"
+                Content="↻"
+                ToolTip.Tip="Refresh"
+                FontSize="13"
+                Padding="6,2"
+                VerticalAlignment="Center"
+                Click="OnRefreshClicked" />
+      </Grid>
+    </Border>
+
+    <!-- TreeView / Empty State -->
+    <Grid Grid.Row="1">
+      <TextBlock x:Name="EmptyStateText"
+                 Classes="muted"
+                 Text="No folder is open."
+                 FontSize="12"
+                 Margin="14"
+                 TextWrapping="Wrap" />
+
+      <TreeView x:Name="ExplorerTree"
+                IsVisible="False"
+                Background="Transparent"
+                BorderThickness="0"
+                Padding="4"
+                DoubleTapped="OnTreeDoubleTapped"
+                KeyDown="OnTreeKeyDown">
+        <TreeView.Styles>
+          <Style Selector="TreeViewItem" x:DataType="controls:ExplorerNodeViewModel">
+            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+          </Style>
+        </TreeView.Styles>
+        <TreeView.ItemTemplate>
+          <TreeDataTemplate x:DataType="controls:ExplorerNodeViewModel"
+                            ItemsSource="{Binding Children}">
+            <StackPanel Orientation="Horizontal"
+                        Spacing="7"
+                        Margin="0,1"
+                        Background="Transparent"
+                        Tapped="OnNodeRowTapped">
+              <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                <Canvas Width="24" Height="24">
+                  <Path Data="{Binding IconGeometry}"
+                        Stroke="{Binding IconBrush}"
+                        StrokeThickness="2"
+                        StrokeLineCap="Round"
+                        StrokeJoin="Round"
+                        Fill="Transparent" />
+                </Canvas>
+              </Viewbox>
+              <TextBlock Text="{Binding Name}"
+                         FontSize="12.5"
+                         Foreground="{DynamicResource Theme.Foreground}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </TreeDataTemplate>
+        </TreeView.ItemTemplate>
+      </TreeView>
+    </Grid>
+
+  </Grid>
+</UserControl>

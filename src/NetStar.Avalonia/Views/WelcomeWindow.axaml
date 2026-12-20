@@ -1,0 +1,196 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:NetStar.Avalonia.Controls"
+        x:Class="NetStar.Avalonia.Views.WelcomeWindow"
+        Title="NetStar IDE — Vítejte"
+        Width="860"
+        Height="540"
+        MinWidth="760"
+        MinHeight="480"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Theme.Background}">
+
+  <LayoutTransformControl x:Name="UiScaleHost">
+  <Grid ColumnDefinitions="280,*">
+
+    <!-- Left Sidebar: Brand + Recent Solutions -->
+    <Border Grid.Column="0"
+            Background="{DynamicResource Theme.Muted}"
+            BorderBrush="{DynamicResource Theme.Border}"
+            BorderThickness="0,0,1,0"
+            Padding="20">
+      <Grid RowDefinitions="Auto,Auto,*,Auto">
+        <!-- Brand -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="0,0,0,24">
+          <Border Classes="badge" Width="32" Height="32">
+            <TextBlock Text="N"
+                       FontSize="16"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource Theme.PrimaryForeground}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+          </Border>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Classes="heading" Text="NetStar IDE" FontSize="15" />
+            <TextBlock Classes="muted" Text="v0.1.0" FontSize="11" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Recent Header -->
+        <TextBlock x:Name="RecentHeaderText"
+                   Grid.Row="1"
+                   Classes="muted"
+                   Text="RECENT PROJECTS"
+                   FontSize="11"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,10" />
+
+        <!-- Recent List -->
+        <ScrollViewer Grid.Row="2">
+          <StackPanel x:Name="RecentListPanel" Spacing="4">
+            <TextBlock x:Name="EmptyRecentText"
+                       Classes="muted"
+                       Text="No recent projects yet."
+                       FontSize="12"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Bottom: Theme Toggle & Loaded Plugins Count -->
+        <StackPanel Grid.Row="3" Spacing="8" Margin="0,16,0,0">
+          <Border Height="1" Background="{DynamicResource Theme.Border}" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock x:Name="PluginCountText"
+                       Grid.Column="0"
+                       Classes="muted"
+                       Text="Plugins: 0"
+                       FontSize="11"
+                       VerticalAlignment="Center" />
+            <Button x:Name="CustomizeButton"
+                    Grid.Column="1"
+                    Classes="ghost"
+                    Content="Customize"
+                    FontSize="11">
+              <Button.Flyout>
+                <Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterClasses="shadcn">
+                  <controls:CustomizationPanel x:Name="CustomizationPanelControl" />
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+          </Grid>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Right Main Panel -->
+    <Grid Grid.Column="1" Margin="40,36" RowDefinitions="Auto,*,Auto">
+
+      <!-- Header -->
+      <StackPanel Grid.Row="0" Spacing="6" Margin="0,0,0,28">
+        <TextBlock x:Name="WelcomeHeadingText" Classes="heading" Text="Get started with NetStar" FontSize="26" />
+        <TextBlock x:Name="WelcomeSubtitleText"
+                   Classes="muted"
+                   Text="Open an existing solution, create a new project, or continue without code."
+                   FontSize="13" />
+      </StackPanel>
+
+      <!-- Action Cards OR Create Form -->
+      <Grid Grid.Row="1">
+
+        <!-- Main Actions Panel -->
+        <StackPanel x:Name="ActionsPanel" Spacing="12">
+          <Button Classes="action-card" Click="OnOpenSolutionClicked">
+            <StackPanel Spacing="4">
+              <TextBlock x:Name="OpenTitleText" Classes="heading" Text="Open project or solution" FontSize="15" />
+              <TextBlock x:Name="OpenDescText"
+                         Classes="muted"
+                         Text="Select a folder or solution file (.sln) from disk."
+                         FontSize="12" />
+            </StackPanel>
+          </Button>
+
+          <Button Classes="action-card" Click="OnShowCreatePanelClicked">
+            <StackPanel Spacing="4">
+              <TextBlock x:Name="CreateTitleText" Classes="heading" Text="Create new project / solution" FontSize="15" />
+              <TextBlock x:Name="CreateDescText"
+                         Classes="muted"
+                         Text="Start a new project or empty solution from a template."
+                         FontSize="12" />
+            </StackPanel>
+          </Button>
+
+          <Button Classes="action-card" Click="OnContinueWithoutCodeClicked">
+            <StackPanel Spacing="4">
+              <TextBlock x:Name="NoCodeTitleText" Classes="heading" Text="Continue without code" FontSize="15" />
+              <TextBlock x:Name="NoCodeDescText"
+                         Classes="muted"
+                         Text="Open the IDE without a loaded solution or project."
+                         FontSize="12" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+
+        <!-- Create Solution Inline Panel -->
+        <Border x:Name="CreatePanel" Classes="card" Padding="24" IsVisible="False" VerticalAlignment="Top">
+          <StackPanel Spacing="16">
+            <TextBlock x:Name="CreateHeaderText" Classes="heading" Text="New project / solution" FontSize="17" />
+
+            <StackPanel Spacing="6">
+              <TextBlock x:Name="NameLabelText" Text="Name" FontSize="12" FontWeight="Medium" />
+              <TextBox x:Name="ProjectNameBox"
+                       Classes="shadcn"
+                       Watermark="e.g. MyAwesomeApp" />
+            </StackPanel>
+
+            <StackPanel Spacing="6">
+              <TextBlock x:Name="LocationLabelText" Text="Location" FontSize="12" FontWeight="Medium" />
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBox x:Name="ProjectLocationBox"
+                         Grid.Column="0"
+                         Classes="shadcn"
+                         Margin="0,0,8,0" />
+                <Button x:Name="BrowseButton"
+                        Grid.Column="1"
+                        Classes="secondary"
+                        Content="Browse..."
+                        Click="OnBrowseLocationClicked" />
+              </Grid>
+            </StackPanel>
+
+            <StackPanel Spacing="6">
+              <TextBlock x:Name="TemplateLabelText" Text="Template" FontSize="12" FontWeight="Medium" />
+              <ComboBox x:Name="TemplateComboBox"
+                        Classes="shadcn"
+                        HorizontalAlignment="Stretch"
+                        SelectedIndex="0">
+                <ComboBoxItem x:Name="TemplateConsoleItem" Content="Console Application (C#)" />
+                <ComboBoxItem x:Name="TemplateLibraryItem" Content="Class Library (C#)" />
+                <ComboBoxItem x:Name="TemplateEmptyItem" Content="Empty Solution" />
+              </ComboBox>
+            </StackPanel>
+
+            <TextBlock x:Name="CreateErrorText"
+                       Foreground="{DynamicResource Token.Diagnostic.Error}"
+                       FontSize="12"
+                       IsVisible="False" />
+
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+              <Button x:Name="BackButton" Classes="secondary" Content="Back" Click="OnCancelCreateClicked" />
+              <Button x:Name="CreateConfirmButton" Classes="primary" Content="Create" Click="OnConfirmCreateClicked" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+      </Grid>
+
+      <!-- Footer -->
+      <TextBlock x:Name="FooterTipText"
+                 Grid.Row="2"
+                 Classes="muted"
+                 Text="Tip: You can change the theme anytime using semantic tokens in .ns/themes/"
+                 FontSize="11" />
+
+    </Grid>
+  </Grid>
+  </LayoutTransformControl>
+</Window>

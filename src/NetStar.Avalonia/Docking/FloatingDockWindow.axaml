@@ -1,0 +1,51 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NetStar.Avalonia.Docking.FloatingDockWindow"
+        Width="420"
+        Height="520"
+        MinWidth="260"
+        MinHeight="200"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Theme.Background}">
+
+  <LayoutTransformControl x:Name="UiScaleHost">
+    <Grid RowDefinitions="32,*">
+
+      <!-- Floating Toolbar -->
+      <Border Grid.Row="0"
+              Background="{DynamicResource Theme.Card}"
+              BorderBrush="{DynamicResource Theme.Border}"
+              BorderThickness="0,0,0,1"
+              Padding="10,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="TitleText"
+                     Grid.Column="0"
+                     Classes="muted"
+                     FontSize="11"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+            <Button x:Name="DockButton"
+                    Classes="ghost"
+                    Content="Dock"
+                    FontSize="11"
+                    Padding="6,2">
+              <Button.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                  <MenuItem x:Name="DockLeftItem" Header="Dock Left" Click="OnDockLeftClicked" />
+                  <MenuItem x:Name="DockRightItem" Header="Dock Right" Click="OnDockRightClicked" />
+                  <MenuItem x:Name="DockBottomItem" Header="Dock Bottom" Click="OnDockBottomClicked" />
+                  <MenuItem x:Name="DockCenterItem" Header="Dock Center" Click="OnDockCenterClicked" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Detached Panel Content -->
+      <ContentControl x:Name="PanelContentHost" Grid.Row="1" />
+
+    </Grid>
+  </LayoutTransformControl>
+</Window>

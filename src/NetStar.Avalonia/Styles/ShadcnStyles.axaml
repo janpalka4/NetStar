@@ -1,0 +1,140 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource Theme.Background}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground}" />
+  </Style>
+
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource Theme.Card}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+  </Style>
+
+  <Style Selector="Border.badge">
+    <Setter Property="Background" Value="{DynamicResource Theme.Primary}" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+
+  <Style Selector="TextBlock.muted">
+    <Setter Property="Foreground" Value="{DynamicResource Theme.MutedForeground}" />
+  </Style>
+
+  <Style Selector="TextBlock.heading">
+    <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource Theme.Primary}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.PrimaryForeground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Primary}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+    <Setter Property="Opacity" Value="0.9" />
+  </Style>
+
+  <Style Selector="Button.secondary">
+    <Setter Property="Background" Value="{DynamicResource Theme.Secondary}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.SecondaryForeground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Theme.Accent}" />
+  </Style>
+
+  <Style Selector="Button.ghost">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.ghost:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Theme.Accent}" />
+  </Style>
+
+  <Style Selector="Button.action-card">
+    <Setter Property="Background" Value="{DynamicResource Theme.Card}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.CardForeground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="16,14" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.action-card:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Theme.Accent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Ring}" />
+  </Style>
+
+  <Style Selector="ProgressBar.shadcn">
+    <Setter Property="Background" Value="{DynamicResource Theme.Secondary}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.Primary}" />
+    <Setter Property="Height" Value="4" />
+    <Setter Property="CornerRadius" Value="2" />
+  </Style>
+
+  <Style Selector="TextBox.shadcn">
+    <Setter Property="Background" Value="{DynamicResource Theme.Background}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Input}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,7" />
+  </Style>
+
+  <Style Selector="ComboBox.shadcn">
+    <Setter Property="Background" Value="{DynamicResource Theme.Background}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Input}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,7" />
+  </Style>
+
+  <Style Selector="FlyoutPresenter.shadcn">
+    <Setter Property="Background" Value="{DynamicResource Theme.Popover}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.PopoverForeground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+
+  <Style Selector="Menu.shadcn">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground}" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+
+  <Style Selector="Menu.shadcn > MenuItem">
+    <Setter Property="Padding" Value="8,4" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground}" />
+  </Style>
+
+  <Style Selector="Menu.shadcn > MenuItem:pointerover /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="{DynamicResource Theme.Accent}" />
+  </Style>
+
+  <Style Selector="Menu.shadcn > MenuItem:selected /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="{DynamicResource Theme.Accent}" />
+  </Style>
+
+</Styles>

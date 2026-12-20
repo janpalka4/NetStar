@@ -1,0 +1,128 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="NetStar.Avalonia.Controls.CustomizationPanel"
+             Width="260">
+
+  <StackPanel Spacing="14">
+
+    <TextBlock x:Name="TitleText" Classes="heading" Text="Customization" FontSize="14" />
+
+    <!-- Language Selector -->
+    <StackPanel Spacing="6">
+      <TextBlock x:Name="LanguageLabel" Classes="muted" Text="LANGUAGE" FontSize="10.5" FontWeight="SemiBold" />
+      <ComboBox x:Name="LanguageComboBox"
+                Classes="shadcn"
+                HorizontalAlignment="Stretch"
+                SelectionChanged="OnLanguageSelectionChanged" />
+    </StackPanel>
+
+    <Border Height="1" Background="{DynamicResource Theme.Border}" />
+
+    <!-- Theme Selector -->
+    <StackPanel Spacing="6">
+      <TextBlock x:Name="ThemeLabel" Classes="muted" Text="THEME" FontSize="10.5" FontWeight="SemiBold" />
+      <ComboBox x:Name="ThemeComboBox"
+                Classes="shadcn"
+                HorizontalAlignment="Stretch"
+                SelectionChanged="OnThemeSelectionChanged" />
+    </StackPanel>
+
+    <Border Height="1" Background="{DynamicResource Theme.Border}" />
+
+    <!-- UI Scaling -->
+    <StackPanel Spacing="8">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="UiScaleLabel"
+                   Grid.Column="0"
+                   Classes="muted"
+                   Text="UI SCALE"
+                   FontSize="10.5"
+                   FontWeight="SemiBold"
+                   VerticalAlignment="Center" />
+        <TextBlock x:Name="ScaleValueText"
+                   Grid.Column="1"
+                   Text="100 %"
+                   FontSize="12"
+                   FontWeight="Medium"
+                   VerticalAlignment="Center" />
+      </Grid>
+
+      <Slider x:Name="ScaleSlider"
+              Minimum="75"
+              Maximum="200"
+              TickFrequency="5"
+              IsSnapToTickEnabled="True"
+              Value="100"
+              ValueChanged="OnScaleSliderValueChanged" />
+
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+        <Button x:Name="ScaleDecreaseButton"
+                Grid.Column="0"
+                Classes="secondary"
+                Content="−"
+                Padding="10,4"
+                Margin="0,0,6,0"
+                ToolTip.Tip="Decrease UI scale"
+                Click="OnDecreaseClicked" />
+        <Button x:Name="ScaleIncreaseButton"
+                Grid.Column="1"
+                Classes="secondary"
+                Content="+"
+                Padding="10,4"
+                ToolTip.Tip="Increase UI scale"
+                Click="OnIncreaseClicked" />
+        <Button x:Name="ScaleResetButton"
+                Grid.Column="3"
+                Classes="ghost"
+                Content="Reset (100 %)"
+                FontSize="11.5"
+                Padding="8,4"
+                Click="OnResetClicked" />
+      </Grid>
+    </StackPanel>
+
+    <Border Height="1" Background="{DynamicResource Theme.Border}" />
+
+    <!-- Editor Font -->
+    <StackPanel Spacing="8">
+      <TextBlock x:Name="EditorFontLabel" Classes="muted" Text="EDITOR — FONT" FontSize="10.5" FontWeight="SemiBold" />
+      <ComboBox x:Name="EditorFontComboBox"
+                Classes="shadcn"
+                HorizontalAlignment="Stretch"
+                SelectionChanged="OnEditorFontSelectionChanged" />
+
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="EditorFontSizeLabel"
+                   Grid.Column="0"
+                   Classes="muted"
+                   Text="FONT SIZE"
+                   FontSize="10.5"
+                   FontWeight="SemiBold"
+                   VerticalAlignment="Center" />
+        <TextBlock x:Name="EditorFontSizeValueText"
+                   Grid.Column="1"
+                   Text="13 pt"
+                   FontSize="12"
+                   FontWeight="Medium"
+                   VerticalAlignment="Center" />
+      </Grid>
+
+      <Slider x:Name="EditorFontSizeSlider"
+              Minimum="8"
+              Maximum="32"
+              TickFrequency="1"
+              IsSnapToTickEnabled="True"
+              Value="13"
+              ValueChanged="OnEditorFontSizeChanged" />
+
+      <Button x:Name="EditorFontResetButton"
+              Classes="ghost"
+              Content="Reset editor font"
+              FontSize="11.5"
+              Padding="8,4"
+              HorizontalAlignment="Right"
+              Click="OnResetEditorFontClicked" />
+    </StackPanel>
+
+  </StackPanel>
+</UserControl>

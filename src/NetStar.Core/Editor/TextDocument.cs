@@ -1,0 +1,238 @@
+using System.Text;
+using NetStar.Sdk;
+
+namespace NetStar.Core.Editor;
+
+public sealed record TextDocumentChangedEventArgs(
+    int Version,
+    int Offset,
+    int RemovedLength,
+    int InsertedLength);
+
+public sealed class TextDocument : IDocument
+{
+    private const int MaxUndoEntries = 500;
+
+    private readonly record struct UndoEdit(int Offset, string RemovedText, string InsertedText);
+
+    private readonly PieceTable _buffer;
+    private readonly Stack<UndoEdit> _undoStack = new();
+    private readonly Stack<UndoEdit> _redoStack = new();
+
+    private int _version;
+    private int _savedVersion;
+
+    public string Id { get; }
+    public string FilePath { get; private set; }
+    public string DisplayName => string.IsNullOrEmpty(FilePath) ? "Bez názvu" : Path.GetFileName(FilePath);
+    public string LanguageId { get; set; }
+    public int Version => _version;
+    public int Length => _buffer.Length;
+    public int LineCount => _buffer.LineCount;
+    public bool IsDirty => _version != _savedVersion;
+    public bool CanUndo => _undoStack.Count > 0;
+    public bool CanRedo => _redoStack.Count > 0;
+    public string LineEnding { get; }
+
+    public event EventHandler<TextDocumentChangedEventArgs>? ContentChanged;
+
+    public TextDocument(
+        string? initialText = null,
+        string? filePath = null,
+        string? languageId = null,
+        string? id = null)
+    {
+        Id = string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N") : id;
+        FilePath = filePath ?? string.Empty;
+        LanguageId = languageId ?? DetectLanguageId(FilePath);
+        _buffer = new PieceTable(initialText);
+        LineEnding = DetectLineEnding(initialText);
+        _version = 1;
+        _savedVersion = 1;
+    }
+
+    public static async Task<TextDocument> LoadFromFileAsync(
+        string filePath,
+        CancellationToken cancellationToken = default)
+    {
+        var content = await File.ReadAllTextAsync(filePath, Encoding.UTF8, cancellationToken);
+        return new TextDocument(content, filePath);
+    }
+
+    public async Task SaveAsync(string? targetPath = null, CancellationToken cancellationToken = default)
+    {
+        var path = string.IsNullOrWhiteSpace(targetPath) ? FilePath : targetPath;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            throw new InvalidOperationException("Cesta k souboru není nastavena.");
+        }
+
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        await File.WriteAllTextAsync(path, GetText(), Encoding.UTF8, cancellationToken);
+        FilePath = path;
+        LanguageId = DetectLanguageId(path);
+        _savedVersion = _version;
+    }
+
+    public string GetText() => _buffer.GetText();
+
+    public string GetText(int start, int length) => _buffer.GetText(start, length);
+
+    public string GetLine(int lineIndex) => _buffer.GetLine(lineIndex);
+
+    public int GetLineStartOffset(int lineIndex) => _buffer.GetLineStartOffset(lineIndex);
+
+    public int GetLineLength(int lineIndex) => _buffer.GetLineLength(lineIndex);
+
+    public int GetLineFromOffset(int offset) => _buffer.GetLineFromOffset(offset);
+
+    public (int Line, int Column) GetPosition(int offset) => _buffer.GetPosition(offset);
+
+    public int GetOffset(int line, int column) => _buffer.GetOffset(line, column);
+
+    public void Insert(int offset, string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        _buffer.Insert(offset, text);
+        PushUndo(new UndoEdit(offset, string.Empty, text));
+        _redoStack.Clear();
+        BumpVersion(offset, 0, text.Length);
+    }
+
+    public string Delete(int offset, int length)
+    {
+        if (length <= 0)
+        {
+            return string.Empty;
+        }
+
+        var removed = _buffer.Delete(offset, length);
+        PushUndo(new UndoEdit(offset, removed, string.Empty));
+        _redoStack.Clear();
+        BumpVersion(offset, removed.Length, 0);
+        return removed;
+    }
+
+    public string Replace(int offset, int length, string text)
+    {
+        var removed = _buffer.Replace(offset, length, text);
+        if (removed.Length == 0 && text.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        PushUndo(new UndoEdit(offset, removed, text));
+        _redoStack.Clear();
+        BumpVersion(offset, removed.Length, text.Length);
+        return removed;
+    }
+
+    public bool Undo(out int caretOffset)
+    {
+        if (_undoStack.Count == 0)
+        {
+            caretOffset = 0;
+            return false;
+        }
+
+        var edit = _undoStack.Pop();
+        _buffer.Replace(edit.Offset, edit.InsertedText.Length, edit.RemovedText);
+        _redoStack.Push(edit);
+        caretOffset = edit.Offset + edit.RemovedText.Length;
+        BumpVersion(edit.Offset, edit.InsertedText.Length, edit.RemovedText.Length);
+        return true;
+    }
+
+    public bool Redo(out int caretOffset)
+    {
+        if (_redoStack.Count == 0)
+        {
+            caretOffset = 0;
+            return false;
+        }
+
+        var edit = _redoStack.Pop();
+        _buffer.Replace(edit.Offset, edit.RemovedText.Length, edit.InsertedText);
+        _undoStack.Push(edit);
+        caretOffset = edit.Offset + edit.InsertedText.Length;
+        BumpVersion(edit.Offset, edit.RemovedText.Length, edit.InsertedText.Length);
+        return true;
+    }
+
+    public void MarkSaved()
+    {
+        _savedVersion = _version;
+    }
+
+    private void PushUndo(UndoEdit edit)
+    {
+        if (_undoStack.Count >= MaxUndoEntries)
+        {
+            // Jednoduché omezení paměti historie.
+            var items = _undoStack.ToArray();
+            _undoStack.Clear();
+            for (var i = Math.Min(items.Length - 2, MaxUndoEntries - 2); i >= 0; i--)
+            {
+                _undoStack.Push(items[i]);
+            }
+        }
+
+        _undoStack.Push(edit);
+    }
+
+    private void BumpVersion(int offset, int removedLength, int insertedLength)
+    {
+        _version++;
+        ContentChanged?.Invoke(this, new TextDocumentChangedEventArgs(_version, offset, removedLength, insertedLength));
+    }
+
+    public static string DetectLanguageId(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return "plaintext";
+        }
+
+        var ext = Path.GetExtension(filePath).ToLowerInvariant();
+        return ext switch
+        {
+            ".cs" => "csharp",
+            ".json" => "json",
+            ".md" or ".markdown" => "markdown",
+            ".xml" or ".csproj" or ".props" or ".targets" or ".axaml" or ".xaml" => "xml",
+            ".js" or ".mjs" or ".cjs" => "javascript",
+            ".ts" or ".tsx" => "typescript",
+            ".py" => "python",
+            ".css" => "css",
+            ".html" or ".htm" => "html",
+            ".yml" or ".yaml" => "yaml",
+            ".sh" => "shell",
+            _ => "plaintext"
+        };
+    }
+
+    private static string DetectLineEnding(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return "\n";
+        }
+
+        var idx = text.IndexOf('\n');
+        if (idx > 0 && text[idx - 1] == '\r')
+        {
+            return "\r\n";
+        }
+
+        return "\n";
+    }
+}

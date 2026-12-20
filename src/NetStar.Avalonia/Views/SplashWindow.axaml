@@ -1,0 +1,65 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NetStar.Avalonia.Views.SplashWindow"
+        Title="NetStar IDE"
+        Width="540"
+        Height="290"
+        CanResize="False"
+        SystemDecorations="None"
+        WindowStartupLocation="CenterScreen"
+        TransparencyLevelHint="None"
+        Background="{DynamicResource Theme.Card}">
+
+  <Border Classes="card" Padding="36,32" CornerRadius="10">
+    <Grid RowDefinitions="Auto,*,Auto">
+
+      <!-- Top Brand Row -->
+      <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+        <Border Classes="badge" Width="48" Height="48">
+          <TextBlock Text="N"
+                     FontSize="24"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource Theme.PrimaryForeground}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center" />
+        </Border>
+        <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Classes="heading" Text="NetStar IDE" FontSize="26" />
+          <TextBlock x:Name="SubtitleText" Classes="muted" Text="Modular IDE for .NET and Avalonia" FontSize="13" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- Middle Spacer / Version -->
+      <StackPanel Grid.Row="1" VerticalAlignment="Center" Spacing="6" Margin="0,24,0,0">
+        <TextBlock x:Name="InitializingText"
+                   Classes="muted"
+                   Text="Initializing core and extension modules..."
+                   FontSize="12" />
+      </StackPanel>
+
+      <!-- Bottom Status & Progress -->
+      <StackPanel Grid.Row="2" Spacing="10">
+        <ProgressBar x:Name="LoadProgressBar"
+                     Classes="shadcn"
+                     Minimum="0"
+                     Maximum="100"
+                     Value="0"
+                     IsIndeterminate="True" />
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="StatusText"
+                     Grid.Column="0"
+                     Classes="muted"
+                     Text="Starting..."
+                     FontSize="12"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock x:Name="VersionText"
+                     Grid.Column="1"
+                     Classes="muted"
+                     Text="v0.1.0"
+                     FontSize="12" />
+        </Grid>
+      </StackPanel>
+
+    </Grid>
+  </Border>
+</Window>

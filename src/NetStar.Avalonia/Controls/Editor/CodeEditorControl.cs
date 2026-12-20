@@ -1,0 +1,2479 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
+using NetStar.Core.Editor;
+using NetStar.Core.Settings;
+using NetStar.Sdk;
+
+namespace NetStar.Avalonia.Controls.Editor;
+
+/// <summary>
+/// Vlastní virtualizovaný textový editor vykreslovaný přímo přes DrawingContext (bez AvaloniaEdit).
+/// V jádru vykresluje čistý text s čísly řádků, kurzorem a výběrem; zároveň poskytuje
+/// připravené vrstvy pro syntax highlighting, diagnostiku, auto-completion a hover tipy z pluginů.
+/// </summary>
+public sealed class CodeEditorControl : Control
+{
+    private const double GutterPaddingLeft = 10;
+    private const double GutterPaddingRight = 12;
+    private const double TextPaddingLeft = 10;
+    private const int SpacesPerTab = 4;
+
+    private TextDocument? _document;
+    private IThemeService? _themeService;
+    private UiSettingsService? _uiSettings;
+
+    private Typeface _typeface = new(FontFamily.Default);
+    private double _fontSize = UiSettingsService.DefaultEditorFontSize;
+    private double _lineHeight = 20;
+    private double _charWidth = 8;
+
+    private int _caretOffset;
+    private int _selectionAnchor = -1;
+    private bool _isDraggingSelection;
+
+    private double _verticalOffset;
+    private double _horizontalOffset;
+
+    private readonly DispatcherTimer _caretBlinkTimer;
+    private bool _caretVisible = true;
+
+    // Budoucí vrstvy plněné pluginy (v jádru zatím prázdné).
+    private IReadOnlyList<HighlightSpan> _highlightSpans = [];
+    private IReadOnlyList<InlayHint> _inlayHints = [];
+    private IReadOnlyList<DiagnosticItem> _diagnostics = [];
+    private IReadOnlyList<CompletionItem> _completionItems = [];
+    private string? _hoverTipText;
+    private Point _hoverTipPosition;
+    private SignatureHelpResult? _signatureHelp;
+    private int _activeSignatureOverloadIndex;
+    private IReadOnlyList<CodeActionItem> _codeActions = [];
+    private int _selectedCodeActionIndex;
+    private int _selectedCompletionIndex;
+    private int _completionScrollOffset;
+    private Rect _completionPopupRect;
+
+    // Cache štětců / per podle aktivního motivu.
+    private IBrush? _backgroundBrush;
+    private IBrush? _foregroundBrush;
+    private IBrush? _lineHighlightBrush;
+    private IBrush? _selectionBrush;
+    private IBrush? _gutterForegroundBrush;
+    private IBrush? _borderBrush;
+    private IBrush? _cursorBrush;
+    private IBrush? _popoverBrush;
+    private IBrush? _popoverForegroundBrush;
+    private IBrush? _accentBrush;
+    private IBrush? _errorBrush;
+    private IBrush? _warningBrush;
+    private IBrush? _infoBrush;
+    private readonly Dictionary<string, IBrush> _tokenBrushCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public TextDocument? Document => _document;
+    public int CaretOffset => _caretOffset;
+    public double VerticalOffset => _verticalOffset;
+    public double HorizontalOffset => _horizontalOffset;
+
+    public int FirstVisibleLine => _lineHeight > 0 ? Math.Max(0, (int)Math.Floor(_verticalOffset / _lineHeight)) : 0;
+    public int VisibleLineCount => _lineHeight > 0 ? Math.Max(1, (int)Math.Ceiling(Bounds.Height / _lineHeight)) : 1;
+
+    public event EventHandler? ViewportChanged;
+    public event EventHandler<(int Line, int Column)>? CaretPositionChanged;
+    public event EventHandler<TextDocument>? SaveRequested;
+    public event EventHandler<IReadOnlyDictionary<int, DiagnosticSeverity>>? LineMarkersChanged;
+    public event EventHandler<TextDocument>? DocumentModified;
+    public event EventHandler<(TextDocument Document, int Position, bool IsExplicit)>? CompletionRequested;
+    public event EventHandler<(TextDocument Document, int Position)>? SignatureHelpRequested;
+    public event EventHandler<(TextDocument Document, int Position)>? CodeActionsRequested;
+
+    public CodeEditorControl()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+        Cursor = new Cursor(StandardCursorType.Ibeam);
+
+        _caretBlinkTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(530)
+        };
+        _caretBlinkTimer.Tick += (_, _) =>
+        {
+            if (IsFocused)
+            {
+                _caretVisible = !_caretVisible;
+                InvalidateVisual();
+            }
+        };
+
+        UpdateFontMetrics();
+    }
+
+    public void Initialize(IThemeService themeService, UiSettingsService uiSettings)
+    {
+        if (_themeService is not null)
+        {
+            _themeService.ThemeChanged -= OnThemeChanged;
+        }
+
+        if (_uiSettings is not null)
+        {
+            _uiSettings.EditorFontChanged -= OnEditorFontChanged;
+        }
+
+        _themeService = themeService;
+        _uiSettings = uiSettings;
+        _themeService.ThemeChanged += OnThemeChanged;
+        _uiSettings.EditorFontChanged += OnEditorFontChanged;
+
+        ApplyFont(uiSettings.EditorFontFamily, uiSettings.EditorFontSize);
+        InvalidateThemeCache();
+    }
+
+    public void SetDocument(TextDocument? document)
+    {
+        if (_document is not null)
+        {
+            _document.ContentChanged -= OnDocumentContentChanged;
+        }
+
+        _document = document;
+        if (_document is not null)
+        {
+            _document.ContentChanged += OnDocumentContentChanged;
+        }
+
+        _caretOffset = 0;
+        _selectionAnchor = -1;
+        _verticalOffset = 0;
+        _horizontalOffset = 0;
+        _highlightSpans = [];
+        _inlayHints = [];
+        _diagnostics = [];
+        _completionItems = [];
+        _signatureHelp = null;
+        _codeActions = [];
+        _hoverTipText = null;
+
+        EmitLineMarkers();
+        EmitCaretPosition();
+        EmitViewportChanged();
+        InvalidateVisual();
+    }
+
+    public void ApplyFont(string fontFamilyName, double fontSize)
+    {
+        const string monoFallbacks = "JetBrainsMono Nerd Font, JetBrainsMono NF, JetBrains Mono, Adwaita Mono, Cascadia Code, Consolas, Liberation Mono, Noto Sans Mono, monospace";
+        var fallbackChain = string.IsNullOrWhiteSpace(fontFamilyName)
+            ? monoFallbacks
+            : $"{fontFamilyName}, {monoFallbacks}";
+
+        _typeface = new Typeface(new FontFamily(fallbackChain));
+        _fontSize = UiSettingsService.ClampFontSize(fontSize);
+        UpdateFontMetrics();
+        ClampScrollOffsets();
+        EmitViewportChanged();
+        InvalidateVisual();
+    }
+
+    public void ScrollToFraction(double fraction)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        var maxOffset = GetMaxVerticalOffset();
+        _verticalOffset = Math.Clamp(fraction * maxOffset, 0, maxOffset);
+        EmitViewportChanged();
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Plugin API: nastaví sémantické/syntaktické zvýraznění pro aktuální verzi dokumentu.
+    /// </summary>
+    public void SetHighlightSpans(int documentVersion, IReadOnlyList<HighlightSpan>? spans)
+    {
+        if (_document is null || _document.Version != documentVersion)
+        {
+            return;
+        }
+
+        _highlightSpans = spans ?? [];
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Plugin API: nastaví inline nápovědy typů (např. odvozený typ za <c>var</c>) pro aktuální verzi dokumentu.
+    /// </summary>
+    public void SetInlayHints(int documentVersion, IReadOnlyList<InlayHint>? hints)
+    {
+        if (_document is null || _document.Version != documentVersion)
+        {
+            return;
+        }
+
+        _inlayHints = hints ?? [];
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Plugin API: nastaví diagnostiky (info/warning/error) pro podtržení v textu i zvýraznění na minimapě.
+    /// </summary>
+    public void SetDiagnostics(int documentVersion, IReadOnlyList<DiagnosticItem>? diagnostics)
+    {
+        if (_document is null || _document.Version != documentVersion)
+        {
+            return;
+        }
+
+        _diagnostics = diagnostics ?? [];
+        EmitLineMarkers();
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Plugin API: zobrazí položky auto-completion popupu u aktuálního kurzoru.
+    /// </summary>
+    public void SetCompletionItems(IReadOnlyList<CompletionItem>? items)
+    {
+        _completionItems = items ?? [];
+        _selectedCompletionIndex = 0;
+        _completionScrollOffset = 0;
+        InvalidateVisual();
+    }
+
+    public void HideCompletion()
+    {
+        if (_completionItems.Count == 0)
+        {
+            return;
+        }
+
+        _completionItems = [];
+        _selectedCompletionIndex = 0;
+        _completionScrollOffset = 0;
+        InvalidateVisual();
+    }
+
+    public void SetSignatureHelp(SignatureHelpResult? help)
+    {
+        _signatureHelp = help;
+        _activeSignatureOverloadIndex = help is { Overloads.Count: > 0 }
+            ? Math.Clamp(help.ActiveOverloadIndex, 0, help.Overloads.Count - 1)
+            : 0;
+        InvalidateVisual();
+    }
+
+    public void HideSignatureHelp()
+    {
+        if (_signatureHelp is null)
+        {
+            return;
+        }
+
+        _signatureHelp = null;
+        _activeSignatureOverloadIndex = 0;
+        InvalidateVisual();
+    }
+
+    public void SetCodeActions(IReadOnlyList<CodeActionItem>? actions)
+    {
+        _codeActions = actions ?? [];
+        _selectedCodeActionIndex = 0;
+        InvalidateVisual();
+    }
+
+    public void HideCodeActions()
+    {
+        if (_codeActions.Count == 0)
+        {
+            return;
+        }
+
+        _codeActions = [];
+        _selectedCodeActionIndex = 0;
+        InvalidateVisual();
+    }
+
+    public void ApplySelectedCodeAction()
+    {
+        if (_document is null || _codeActions.Count == 0)
+        {
+            return;
+        }
+
+        var index = Math.Clamp(_selectedCodeActionIndex, 0, _codeActions.Count - 1);
+        var action = _codeActions[index];
+        HideCodeActions();
+
+        // Aplikujeme edity od konce dokumentu, aby se neposunuly offsety.
+        var caretDelta = 0;
+        foreach (var edit in action.Edits.OrderByDescending(e => e.Start))
+        {
+            var clampedStart = Math.Clamp(edit.Start, 0, _document.Length);
+            var clampedLen = Math.Clamp(edit.Length, 0, _document.Length - clampedStart);
+            _document.Replace(clampedStart, clampedLen, edit.NewText);
+            if (clampedStart <= _caretOffset)
+            {
+                caretDelta += edit.NewText.Length - clampedLen;
+            }
+        }
+
+        _caretOffset = Math.Clamp(_caretOffset + caretDelta, 0, _document.Length);
+        _selectionAnchor = -1;
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        DocumentModified?.Invoke(this, _document);
+        InvalidateVisual();
+    }
+
+    public void CommitSelectedCompletion()
+    {
+        if (_document is null || _completionItems.Count == 0)
+        {
+            return;
+        }
+
+        var index = Math.Clamp(_selectedCompletionIndex, 0, _completionItems.Count - 1);
+        var item = _completionItems[index];
+        var insertText = string.IsNullOrEmpty(item.InsertText) ? item.Label : item.InsertText;
+
+        var prefixStart = FindIdentifierPrefixStart(_document, _caretOffset);
+        var replaceLen = Math.Max(0, _caretOffset - prefixStart);
+
+        HideCompletion();
+
+        if (replaceLen > 0)
+        {
+            _document.Replace(prefixStart, replaceLen, insertText);
+        }
+        else
+        {
+            _document.Insert(_caretOffset, insertText);
+        }
+
+        _caretOffset = prefixStart + insertText.Length;
+
+        // Automatické doplnění `using <Namespace>;`, pokud položka pochází z dosud neimportovaného namespace.
+        if (!string.IsNullOrWhiteSpace(item.RequiredNamespace))
+        {
+            var addedLen = TryInsertUsingDirective(_document, item.RequiredNamespace);
+            _caretOffset += addedLen;
+        }
+
+        _selectionAnchor = -1;
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        DocumentModified?.Invoke(this, _document);
+        InvalidateVisual();
+    }
+
+    private static int TryInsertUsingDirective(TextDocument document, string ns)
+    {
+        var fullText = document.GetText();
+        var directive = $"using {ns};";
+        if (fullText.Contains(directive, StringComparison.Ordinal))
+        {
+            return 0;
+        }
+
+        var insertOffset = 0;
+        var lastUsingEnd = -1;
+        var lineIndex = 0;
+        while (lineIndex < document.LineCount)
+        {
+            var line = document.GetLine(lineIndex).TrimStart();
+            if (line.StartsWith("using ", StringComparison.Ordinal) && line.EndsWith(';'))
+            {
+                lastUsingEnd = document.GetLineStartOffset(lineIndex) + document.GetLineLength(lineIndex);
+                lineIndex++;
+                continue;
+            }
+
+            if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal))
+            {
+                lineIndex++;
+                continue;
+            }
+
+            break;
+        }
+
+        string insertText;
+        if (lastUsingEnd >= 0)
+        {
+            insertOffset = lastUsingEnd;
+            insertText = $"{document.LineEnding}{directive}";
+        }
+        else
+        {
+            insertOffset = 0;
+            insertText = $"{directive}{document.LineEnding}";
+        }
+
+        document.Insert(insertOffset, insertText);
+        return insertText.Length;
+    }
+
+    private static int FindIdentifierPrefixStart(TextDocument document, int offset)
+    {
+        var line = document.GetLineFromOffset(offset);
+        var lineStart = document.GetLineStartOffset(line);
+        var lineText = document.GetLine(line);
+        var col = Math.Clamp(offset - lineStart, 0, lineText.Length);
+        var startCol = col;
+        while (startCol > 0 && (char.IsLetterOrDigit(lineText[startCol - 1]) || lineText[startCol - 1] == '_'))
+        {
+            startCol--;
+        }
+
+        return lineStart + startCol;
+    }
+
+    /// <summary>
+    /// Plugin API: zobrazí nebo skryje tooltip / tip nad kódem.
+    /// </summary>
+    public void ShowHoverTip(string? text, Point position)
+    {
+        _hoverTipText = string.IsNullOrWhiteSpace(text) ? null : text;
+        _hoverTipPosition = position;
+        InvalidateVisual();
+    }
+
+    public void HideHoverTip()
+    {
+        if (_hoverTipText is null)
+        {
+            return;
+        }
+
+        _hoverTipText = null;
+        InvalidateVisual();
+    }
+
+    public void InvalidateThemeCache()
+    {
+        _backgroundBrush = null;
+        _foregroundBrush = null;
+        _lineHighlightBrush = null;
+        _selectionBrush = null;
+        _gutterForegroundBrush = null;
+        _borderBrush = null;
+        _cursorBrush = null;
+        _popoverBrush = null;
+        _popoverForegroundBrush = null;
+        _accentBrush = null;
+        _errorBrush = null;
+        _warningBrush = null;
+        _infoBrush = null;
+        _tokenBrushCache.Clear();
+        InvalidateVisual();
+    }
+
+    private void UpdateFontMetrics()
+    {
+        var sample = new FormattedText(
+            "M",
+            CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            _typeface,
+            _fontSize,
+            Brushes.White);
+
+        _charWidth = Math.Max(4.0, sample.WidthIncludingTrailingWhitespace);
+        _lineHeight = Math.Max(_fontSize * 1.45, Math.Ceiling(sample.Height + 2));
+    }
+
+    private void EnsureBrushes()
+    {
+        if (_backgroundBrush is not null)
+        {
+            return;
+        }
+
+        _backgroundBrush = ResolveBrush("Editor.Background") ?? Brushes.Transparent;
+        _foregroundBrush = ResolveBrush("Editor.Foreground") ?? Brushes.Gray;
+        _lineHighlightBrush = ResolveBrush("Editor.LineHighlight") ?? Brushes.Transparent;
+        _selectionBrush = ResolveBrush("Editor.Selection") ?? Brushes.Transparent;
+        _gutterForegroundBrush = ResolveBrush("Editor.GutterForeground") ?? _foregroundBrush;
+        _borderBrush = ResolveBrush("Theme.Border") ?? Brushes.Transparent;
+        _cursorBrush = ResolveBrush("Editor.Cursor") ?? _foregroundBrush;
+        _popoverBrush = ResolveBrush("Theme.Popover") ?? _backgroundBrush;
+        _popoverForegroundBrush = ResolveBrush("Theme.PopoverForeground") ?? _foregroundBrush;
+        _accentBrush = ResolveBrush("Theme.Accent") ?? _selectionBrush;
+        _errorBrush = ResolveBrush("Token.Diagnostic.Error") ?? _foregroundBrush;
+        _warningBrush = ResolveBrush("Token.Diagnostic.Warning") ?? _foregroundBrush;
+        _infoBrush = ResolveBrush("Token.Diagnostic.Info") ?? _foregroundBrush;
+    }
+
+    private IBrush? ResolveBrush(string key) =>
+        Application.Current?.TryFindResource(key, out var value) == true && value is IBrush brush
+            ? brush
+            : null;
+
+    private IBrush ResolveTokenBrush(string classification)
+    {
+        if (_tokenBrushCache.TryGetValue(classification, out var cached))
+        {
+            return cached;
+        }
+
+        var normalized = string.Join('.', classification.Split('.').Select(p =>
+            p.Length > 0 ? char.ToUpperInvariant(p[0]) + p[1..] : p));
+        var brush = ResolveBrush($"Token.{normalized}") ?? _foregroundBrush!;
+        _tokenBrushCache[classification] = brush;
+        return brush;
+    }
+
+    private double GetGutterWidth()
+    {
+        var lineCount = Math.Max(1, _document?.LineCount ?? 1);
+        var digits = Math.Max(3, (int)Math.Floor(Math.Log10(lineCount)) + 1);
+        return GutterPaddingLeft + digits * _charWidth + GutterPaddingRight;
+    }
+
+    private double GetTextOriginX() => GetGutterWidth() + TextPaddingLeft;
+
+    private double GetMaxVerticalOffset()
+    {
+        if (_document is null)
+        {
+            return 0;
+        }
+
+        var totalHeight = _document.LineCount * _lineHeight;
+        return Math.Max(0, totalHeight - Math.Max(0, Bounds.Height - _lineHeight));
+    }
+
+    private void ClampScrollOffsets()
+    {
+        _verticalOffset = Math.Clamp(_verticalOffset, 0, GetMaxVerticalOffset());
+        _horizontalOffset = Math.Max(0, _horizontalOffset);
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        EnsureBrushes();
+
+        var width = Bounds.Width;
+        var height = Bounds.Height;
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        // Pozadí editoru.
+        context.FillRectangle(_backgroundBrush!, new Rect(0, 0, width, height));
+
+        var gutterWidth = GetGutterWidth();
+        var textOriginX = gutterWidth + TextPaddingLeft;
+
+        // Oddělovací linka gutteru.
+        context.FillRectangle(_borderBrush!, new Rect(gutterWidth, 0, 1, height));
+
+        if (_document is null)
+        {
+            return;
+        }
+
+        var lineCount = _document.LineCount;
+        var firstLine = Math.Clamp(FirstVisibleLine, 0, Math.Max(0, lineCount - 1));
+        var lastLine = Math.Min(lineCount - 1, firstLine + VisibleLineCount + 1);
+
+        var (caretLine, caretCol) = _document.GetPosition(_caretOffset);
+        var hasSelection = TryGetSelectionRange(out var selStart, out var selEnd);
+
+        // Vykreslení pouze viditelných řádků (virtualizace).
+        for (var lineIndex = firstLine; lineIndex <= lastLine; lineIndex++)
+        {
+            var y = lineIndex * _lineHeight - _verticalOffset;
+            if (y + _lineHeight < 0 || y > height)
+            {
+                continue;
+            }
+
+            // Aktivní řádek.
+            if (lineIndex == caretLine && !hasSelection)
+            {
+                context.FillRectangle(_lineHighlightBrush!, new Rect(gutterWidth + 1, y, Math.Max(0, width - gutterWidth - 1), _lineHeight));
+            }
+
+            // Číslo řádku v gutteru.
+            var lineNumberStr = (lineIndex + 1).ToString(CultureInfo.InvariantCulture);
+            var numberText = new FormattedText(
+                lineNumberStr,
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                _typeface,
+                _fontSize,
+                lineIndex == caretLine ? _foregroundBrush! : _gutterForegroundBrush!);
+
+            var numX = gutterWidth - GutterPaddingRight - numberText.Width;
+            context.DrawText(numberText, new Point(Math.Max(2, numX), y));
+
+            var lineStartOffset = _document.GetLineStartOffset(lineIndex);
+            var lineText = _document.GetLine(lineIndex);
+            var lineEndOffset = lineStartOffset + lineText.Length;
+
+            // Výběr textu na aktuálním řádku.
+            if (hasSelection && selEnd > lineStartOffset && selStart <= lineEndOffset)
+            {
+                var rStart = Math.Max(selStart, lineStartOffset) - lineStartOffset;
+                var rEnd = Math.Min(selEnd, lineEndOffset) - lineStartOffset;
+                var sx = textOriginX + MeasureColumnX(lineText, lineStartOffset, rStart) - _horizontalOffset;
+                var ex = textOriginX + MeasureColumnX(lineText, lineStartOffset, rEnd) - _horizontalOffset;
+                var sw = Math.Max(selEnd > lineEndOffset ? _charWidth * 0.6 : 0, ex - sx);
+                if (sw > 0)
+                {
+                    context.FillRectangle(_selectionBrush!, new Rect(sx, y, sw, _lineHeight));
+                }
+            }
+
+            // Text řádku (plain text nebo s vrstvou HighlightSpanů z pluginů).
+            if (lineText.Length > 0)
+            {
+                var drawX = textOriginX - _horizontalOffset;
+                if (_highlightSpans.Count == 0 && _inlayHints.Count == 0)
+                {
+                    var formatted = new FormattedText(
+                        lineText,
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        _typeface,
+                        _fontSize,
+                        _foregroundBrush!);
+                    context.DrawText(formatted, new Point(drawX, y));
+                }
+                else
+                {
+                    DrawHighlightedLine(context, lineText, lineStartOffset, drawX, y);
+                }
+            }
+
+            // Podtržení diagnostiky z pluginů (error/warning/info).
+            if (_diagnostics.Count > 0)
+            {
+                DrawDiagnosticsForLine(context, lineText, lineStartOffset, lineEndOffset, textOriginX - _horizontalOffset, y + _lineHeight - 2);
+            }
+
+            // Blikající kurzor.
+            if (IsFocused && _caretVisible && lineIndex == caretLine)
+            {
+                var caretX = textOriginX + MeasureColumnX(lineText, lineStartOffset, caretCol) - _horizontalOffset;
+                if (caretX >= gutterWidth)
+                {
+                    context.FillRectangle(_cursorBrush!, new Rect(caretX, y + 1, 1.5, Math.Max(2, _lineHeight - 2)));
+                }
+            }
+        }
+
+        // Volitelné overlay popup komponenty (plněné pluginy).
+        if (_completionItems.Count > 0)
+        {
+            var caretLineStart = _document.GetLineStartOffset(caretLine);
+            var caretLineText = _document.GetLine(caretLine);
+            DrawCompletionPopup(context, textOriginX + MeasureColumnX(caretLineText, caretLineStart, caretCol) - _horizontalOffset, (caretLine + 1) * _lineHeight - _verticalOffset);
+        }
+
+        if (_signatureHelp is not null && !string.IsNullOrWhiteSpace(_signatureHelp.Signature))
+        {
+            var caretLineStart = _document.GetLineStartOffset(caretLine);
+            var caretLineText = _document.GetLine(caretLine);
+            DrawSignatureHelpPopup(
+                context,
+                _signatureHelp,
+                textOriginX + MeasureColumnX(caretLineText, caretLineStart, caretCol) - _horizontalOffset,
+                caretLine * _lineHeight - _verticalOffset);
+        }
+
+        if (_codeActions.Count > 0)
+        {
+            var caretLineStart = _document.GetLineStartOffset(caretLine);
+            var caretLineText = _document.GetLine(caretLine);
+            DrawCodeActionsPopup(
+                context,
+                textOriginX + MeasureColumnX(caretLineText, caretLineStart, caretCol) - _horizontalOffset,
+                (caretLine + 1) * _lineHeight - _verticalOffset);
+        }
+
+        if (!string.IsNullOrWhiteSpace(_hoverTipText))
+        {
+            DrawHoverTip(context, _hoverTipText, _hoverTipPosition);
+        }
+    }
+
+    private void DrawHighlightedLine(DrawingContext context, string lineText, int lineStartOffset, double drawX, double y)
+    {
+        var lineEndOffset = lineStartOffset + lineText.Length;
+        var currentLocal = 0;
+        var cursorX = drawX;
+
+        // Nasbíráme inlay hinty patřící na tento řádek (typicky 0–2 položky).
+        List<(int LocalPos, InlayHint Hint)>? lineHints = null;
+        if (_inlayHints.Count > 0)
+        {
+            foreach (var hint in _inlayHints)
+            {
+                if (hint.Position > lineEndOffset)
+                {
+                    break;
+                }
+
+                if (hint.Position >= lineStartOffset && !string.IsNullOrEmpty(hint.Label))
+                {
+                    lineHints ??= [];
+                    lineHints.Add((hint.Position - lineStartOffset, hint));
+                }
+            }
+        }
+
+        var nextHintIndex = 0;
+
+        void DrawTextWithHints(int fromLocal, int toLocal, IBrush brush)
+        {
+            while (nextHintIndex < (lineHints?.Count ?? 0) && lineHints![nextHintIndex].LocalPos <= toLocal)
+            {
+                var (hintLocal, hint) = lineHints[nextHintIndex];
+                if (hintLocal > fromLocal)
+                {
+                    var part = CreateFormattedText(lineText[fromLocal..hintLocal], brush);
+                    context.DrawText(part, new Point(cursorX, y));
+                    cursorX += part.WidthIncludingTrailingWhitespace;
+                    fromLocal = hintLocal;
+                }
+
+                cursorX += DrawInlayHint(context, hint, cursorX, y);
+                nextHintIndex++;
+            }
+
+            if (toLocal > fromLocal)
+            {
+                var part = CreateFormattedText(lineText[fromLocal..toLocal], brush);
+                context.DrawText(part, new Point(cursorX, y));
+                cursorX += part.WidthIncludingTrailingWhitespace;
+            }
+        }
+
+        foreach (var span in _highlightSpans)
+        {
+            var spanStart = span.Start;
+            if (spanStart >= lineEndOffset)
+            {
+                break;
+            }
+
+            var spanEnd = span.Start + span.Length;
+            if (spanEnd <= lineStartOffset)
+            {
+                continue;
+            }
+
+            var localStart = Math.Max(currentLocal, spanStart - lineStartOffset);
+            var localEnd = Math.Min(lineText.Length, spanEnd - lineStartOffset);
+            if (localEnd <= localStart)
+            {
+                continue;
+            }
+
+            if (localStart > currentLocal)
+            {
+                DrawTextWithHints(currentLocal, localStart, _foregroundBrush!);
+            }
+
+            DrawTextWithHints(localStart, localEnd, ResolveTokenBrush(span.Classification));
+            currentLocal = localEnd;
+        }
+
+        if (currentLocal < lineText.Length || nextHintIndex < (lineHints?.Count ?? 0))
+        {
+            DrawTextWithHints(currentLocal, lineText.Length, _foregroundBrush!);
+        }
+    }
+
+    private FormattedText CreateInlayHintText(InlayHint hint) =>
+        new(
+            hint.Label,
+            CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            _typeface,
+            Math.Max(9, _fontSize - 2),
+            ResolveTokenBrush(HighlightClassifications.Type));
+
+    private double MeasureInlayHintSlotWidth(InlayHint hint)
+    {
+        var ft = CreateInlayHintText(hint);
+        return 4 + ft.Width + 10 + 1;
+    }
+
+    private double DrawInlayHint(DrawingContext context, InlayHint hint, double x, double y)
+    {
+        var ft = CreateInlayHintText(hint);
+        var typeBrush = ResolveTokenBrush(HighlightClassifications.Type);
+        var pillWidth = ft.Width + 10;
+        var pillHeight = Math.Max(14, ft.Height + 2);
+        var pillX = x + 4;
+        var pillY = y + (_lineHeight - pillHeight) / 2;
+
+        var pillBg = typeBrush is ISolidColorBrush solid
+            ? new SolidColorBrush(solid.Color, 0.14)
+            : _accentBrush!;
+        var pillBorder = typeBrush is ISolidColorBrush solidBorder
+            ? new Pen(new SolidColorBrush(solidBorder.Color, 0.35), 0.75)
+            : new Pen(_borderBrush!, 0.75);
+
+        context.DrawRectangle(pillBg, pillBorder, new Rect(pillX, pillY, pillWidth, pillHeight), 3.5, 3.5);
+        context.DrawText(ft, new Point(pillX + 5, pillY + (pillHeight - ft.Height) / 2));
+        return 4 + pillWidth + 1;
+    }
+
+    private void DrawDiagnosticsForLine(DrawingContext context, string lineText, int lineStartOffset, int lineEndOffset, double originX, double baselineY)
+    {
+        foreach (var diag in _diagnostics)
+        {
+            var diagEnd = diag.Start + Math.Max(1, diag.Length);
+            if (diagEnd <= lineStartOffset || diag.Start > lineEndOffset)
+            {
+                continue;
+            }
+
+            var localStart = Math.Max(0, diag.Start - lineStartOffset);
+            var localEnd = Math.Min(lineEndOffset - lineStartOffset, diagEnd - lineStartOffset);
+            var x1 = originX + MeasurePrefixWidth(lineText, localStart);
+            var x2 = Math.Max(x1 + _charWidth * 0.6, originX + MeasurePrefixWidth(lineText, localEnd));
+
+            var brush = diag.Severity switch
+            {
+                DiagnosticSeverity.Error => _errorBrush!,
+                DiagnosticSeverity.Warning => _warningBrush!,
+                _ => _infoBrush!
+            };
+
+            if (diag.Severity == DiagnosticSeverity.Info)
+            {
+                context.DrawLine(new Pen(brush, 1.0, DashStyle.Dot), new Point(x1, baselineY), new Point(x2, baselineY));
+            }
+            else
+            {
+                DrawSquiggle(context, brush, x1, x2, baselineY);
+            }
+        }
+    }
+
+    private static void DrawSquiggle(DrawingContext context, IBrush brush, double x1, double x2, double baselineY)
+    {
+        const double step = 3.0;
+        const double amplitude = 1.6;
+        var geometry = new StreamGeometry();
+        using (var ctx = geometry.Open())
+        {
+            ctx.BeginFigure(new Point(x1, baselineY), isFilled: false);
+            var x = x1;
+            var up = true;
+            while (x < x2)
+            {
+                var nextX = Math.Min(x2, x + step);
+                var y = up ? baselineY - amplitude : baselineY + amplitude;
+                ctx.LineTo(new Point(nextX, y));
+                x = nextX;
+                up = !up;
+            }
+        }
+
+        context.DrawGeometry(null, new Pen(brush, 1.2), geometry);
+    }
+
+    private void DrawCompletionPopup(DrawingContext context, double anchorX, double anchorY)
+    {
+        const double popupWidth = 320;
+        const int maxVisible = 8;
+        const double itemHeight = 24;
+        const double iconSize = 15;
+        var count = Math.Min(maxVisible, _completionItems.Count);
+        var popupHeight = count * itemHeight + 8;
+
+        var x = Math.Clamp(anchorX, 4, Math.Max(4, Bounds.Width - popupWidth - 4));
+        var y = anchorY + popupHeight > Bounds.Height
+            ? Math.Max(4, anchorY - _lineHeight - popupHeight)
+            : anchorY;
+
+        var rect = new Rect(x, y, popupWidth, popupHeight);
+        _completionPopupRect = rect;
+        context.DrawRectangle(_popoverBrush!, new Pen(_borderBrush!, 1), rect, 6, 6);
+
+        var hasScrollbar = _completionItems.Count > maxVisible;
+        var scrollbarReserve = hasScrollbar ? 10 : 0;
+        var itemRight = x + popupWidth - scrollbarReserve;
+        var maxScroll = Math.Max(0, _completionItems.Count - maxVisible);
+        _completionScrollOffset = Math.Clamp(_completionScrollOffset, 0, maxScroll);
+        var fontSize = Math.Max(10, _fontSize - 1);
+
+        for (var i = 0; i < count; i++)
+        {
+            var itemIndex = _completionScrollOffset + i;
+            var item = _completionItems[itemIndex];
+            var iy = y + 4 + i * itemHeight;
+            if (itemIndex == _selectedCompletionIndex)
+            {
+                context.DrawRectangle(_accentBrush!, null, new Rect(x + 4, iy, itemRight - x - 8, itemHeight), 4, 4);
+            }
+
+            // Ikona druhu položky podle sémantického tokenu motivu.
+            var (glyph, iconBrush) = ResolveCompletionIcon(item.Detail);
+            var iconRect = new Rect(x + 10, iy + (itemHeight - iconSize) / 2, iconSize, iconSize);
+            var badgeBg = iconBrush is ISolidColorBrush solid
+                ? new SolidColorBrush(solid.Color, 0.16)
+                : _accentBrush!;
+            context.DrawRectangle(badgeBg, new Pen(iconBrush, 0.75), iconRect, 3.5, 3.5);
+
+            var glyphText = new FormattedText(
+                glyph,
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                new Typeface(_typeface.FontFamily, FontStyle.Normal, FontWeight.SemiBold),
+                Math.Max(8.5, fontSize - 3),
+                iconBrush);
+            context.DrawText(
+                glyphText,
+                new Point(
+                    iconRect.X + (iconSize - glyphText.Width) / 2,
+                    iconRect.Y + (iconSize - glyphText.Height) / 2));
+
+            var labelX = iconRect.Right + 8;
+            var ft = new FormattedText(
+                item.Label,
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                _typeface,
+                fontSize,
+                _popoverForegroundBrush!);
+            context.DrawText(ft, new Point(labelX, iy + (itemHeight - ft.Height) / 2));
+
+            if (!string.IsNullOrWhiteSpace(item.Detail))
+            {
+                var detailText = new FormattedText(
+                    item.Detail,
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    _typeface,
+                    Math.Max(9, fontSize - 1),
+                    _gutterForegroundBrush!);
+                var detailX = itemRight - detailText.Width - 10;
+                if (detailX > labelX + 12 + ft.Width)
+                {
+                    context.DrawText(detailText, new Point(detailX, iy + (itemHeight - detailText.Height) / 2));
+                }
+            }
+        }
+
+        if (hasScrollbar)
+        {
+            const double trackWidth = 4;
+            var trackHeight = popupHeight - 12;
+            var trackX = x + popupWidth - trackWidth - 4;
+            var trackY = y + 6;
+            context.DrawRectangle(_borderBrush!, null, new Rect(trackX, trackY, trackWidth, trackHeight), 2, 2);
+
+            var thumbHeight = Math.Max(18, trackHeight * maxVisible / _completionItems.Count);
+            var thumbY = maxScroll > 0
+                ? trackY + (trackHeight - thumbHeight) * _completionScrollOffset / maxScroll
+                : trackY;
+            context.DrawRectangle(_gutterForegroundBrush!, null, new Rect(trackX, thumbY, trackWidth, thumbHeight), 2, 2);
+        }
+    }
+
+    private (string Glyph, IBrush Brush) ResolveCompletionIcon(string? detail) => detail?.ToLowerInvariant() switch
+    {
+        "method" => ("M", ResolveTokenBrush(HighlightClassifications.Method)),
+        "property" => ("P", _infoBrush!),
+        "field" => ("F", _infoBrush!),
+        "event" => ("E", ResolveTokenBrush(HighlightClassifications.Number)),
+        "local" or "parameter" => ("v", ResolveTokenBrush(HighlightClassifications.String)),
+        "class" => ("C", ResolveTokenBrush(HighlightClassifications.Type)),
+        "interface" => ("I", ResolveTokenBrush(HighlightClassifications.Type)),
+        "struct" or "record" => ("S", ResolveTokenBrush(HighlightClassifications.Type)),
+        "enum" => ("E", ResolveTokenBrush(HighlightClassifications.Number)),
+        "delegate" => ("D", ResolveTokenBrush(HighlightClassifications.Type)),
+        "namespace" => ("N", _gutterForegroundBrush!),
+        "keyword" => ("K", ResolveTokenBrush(HighlightClassifications.Keyword)),
+        _ => ("•", _gutterForegroundBrush!)
+    };
+
+    private void DrawSignatureHelpPopup(DrawingContext context, SignatureHelpResult help, double anchorX, double lineTopY)
+    {
+        var hasOverloads = help.Overloads is { Count: > 1 };
+        var sig = help.Overloads is { Count: > 0 }
+            ? help.Overloads[Math.Clamp(_activeSignatureOverloadIndex, 0, help.Overloads.Count - 1)]
+            : help.Signature;
+        var fontSize = Math.Max(10, _fontSize - 1);
+        var openParen = sig.IndexOf('(');
+        var closeParen = openParen >= 0 ? sig.LastIndexOf(')') : -1;
+
+        var segments = new List<(string Text, bool IsActive, IBrush Brush)>();
+        if (hasOverloads)
+        {
+            segments.Add(($"▲ {_activeSignatureOverloadIndex + 1}/{help.Overloads!.Count} ▼  ", false, _gutterForegroundBrush!));
+        }
+
+        if (openParen >= 0 && closeParen > openParen)
+        {
+            segments.Add((sig[..(openParen + 1)], false, _popoverForegroundBrush!));
+            var paramBody = sig[(openParen + 1)..closeParen];
+            if (paramBody.Length > 0)
+            {
+                var parameters = SplitTopLevelParameters(paramBody);
+                for (var i = 0; i < parameters.Count; i++)
+                {
+                    if (i > 0)
+                    {
+                        segments.Add((", ", false, _gutterForegroundBrush!));
+                    }
+
+                    var isActive = i == help.ActiveParameter;
+                    segments.Add((parameters[i], isActive, isActive ? ResolveTokenBrush(HighlightClassifications.Method) : _popoverForegroundBrush!));
+                }
+            }
+
+            segments.Add((sig[closeParen..], false, _gutterForegroundBrush!));
+        }
+        else
+        {
+            segments.Add((sig, false, _popoverForegroundBrush!));
+        }
+
+        var boldTypeface = new Typeface(_typeface.FontFamily, FontStyle.Normal, FontWeight.SemiBold);
+        var formatted = new List<FormattedText>(segments.Count);
+        double totalWidth = 0;
+        double maxHeight = 0;
+        foreach (var (text, isActive, brush) in segments)
+        {
+            var ft = new FormattedText(
+                text,
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                isActive ? boldTypeface : _typeface,
+                fontSize,
+                brush);
+            formatted.Add(ft);
+            totalWidth += ft.WidthIncludingTrailingWhitespace;
+            maxHeight = Math.Max(maxHeight, ft.Height);
+        }
+
+        var boxWidth = totalWidth + 20;
+        var boxHeight = maxHeight + 10;
+        var x = Math.Clamp(anchorX, 4, Math.Max(4, Bounds.Width - boxWidth - 4));
+        var y = lineTopY - boxHeight - 4;
+        if (y < 4)
+        {
+            y = lineTopY + _lineHeight + 4;
+        }
+
+        context.DrawRectangle(_popoverBrush!, new Pen(_borderBrush!, 1), new Rect(x, y, boxWidth, boxHeight), 6, 6);
+
+        var drawX = x + 10;
+        var drawY = y + (boxHeight - maxHeight) / 2;
+        foreach (var ft in formatted)
+        {
+            context.DrawText(ft, new Point(drawX, drawY));
+            drawX += ft.WidthIncludingTrailingWhitespace;
+        }
+    }
+
+    private static List<string> SplitTopLevelParameters(string paramList)
+    {
+        var result = new List<string>();
+        var depth = 0;
+        var start = 0;
+        for (var i = 0; i < paramList.Length; i++)
+        {
+            switch (paramList[i])
+            {
+                case '<' or '(' or '[':
+                    depth++;
+                    break;
+                case '>' or ')' or ']':
+                    depth = Math.Max(0, depth - 1);
+                    break;
+                case ',' when depth == 0:
+                    result.Add(paramList[start..i].Trim());
+                    start = i + 1;
+                    break;
+            }
+        }
+
+        if (start < paramList.Length)
+        {
+            result.Add(paramList[start..].Trim());
+        }
+
+        return result;
+    }
+
+    private void DrawCodeActionsPopup(DrawingContext context, double anchorX, double anchorY)
+    {
+        const double popupWidth = 280;
+        const int maxVisible = 8;
+        const double itemHeight = 24;
+        var count = Math.Min(maxVisible, _codeActions.Count);
+        var popupHeight = count * itemHeight + 8;
+
+        var x = Math.Clamp(anchorX, 4, Math.Max(4, Bounds.Width - popupWidth - 4));
+        var y = anchorY + popupHeight > Bounds.Height
+            ? Math.Max(4, anchorY - _lineHeight - popupHeight)
+            : anchorY;
+
+        context.DrawRectangle(_popoverBrush!, new Pen(_borderBrush!, 1), new Rect(x, y, popupWidth, popupHeight), 6, 6);
+        var fontSize = Math.Max(10, _fontSize - 1);
+
+        for (var i = 0; i < count; i++)
+        {
+            var action = _codeActions[i];
+            var iy = y + 4 + i * itemHeight;
+            if (i == _selectedCodeActionIndex)
+            {
+                context.DrawRectangle(_accentBrush!, null, new Rect(x + 4, iy, popupWidth - 8, itemHeight), 4, 4);
+            }
+
+            var badgeText = new FormattedText(
+                "+",
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                new Typeface(_typeface.FontFamily, FontStyle.Normal, FontWeight.SemiBold),
+                fontSize,
+                ResolveTokenBrush(HighlightClassifications.Keyword));
+            context.DrawText(badgeText, new Point(x + 12, iy + (itemHeight - badgeText.Height) / 2));
+
+            var ft = new FormattedText(
+                action.Title,
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                _typeface,
+                fontSize,
+                _popoverForegroundBrush!);
+            context.DrawText(ft, new Point(x + 28, iy + (itemHeight - ft.Height) / 2));
+        }
+    }
+
+    private void DrawHoverTip(DrawingContext context, string text, Point position)
+    {
+        var ft = new FormattedText(
+            text,
+            CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            _typeface,
+            Math.Max(10, _fontSize - 1),
+            _popoverForegroundBrush!)
+        {
+            MaxTextWidth = 360
+        };
+
+        var width = ft.Width + 16;
+        var height = ft.Height + 12;
+        var x = Math.Clamp(position.X, 4, Math.Max(4, Bounds.Width - width - 4));
+        var y = Math.Clamp(position.Y - height - 6, 4, Math.Max(4, Bounds.Height - height - 4));
+
+        var rect = new Rect(x, y, width, height);
+        context.DrawRectangle(_popoverBrush!, new Pen(_borderBrush!, 1), rect, 6, 6);
+        context.DrawText(ft, new Point(x + 8, y + 6));
+    }
+
+    private FormattedText CreateFormattedText(string text, IBrush brush) =>
+        new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _typeface, _fontSize, brush);
+
+    private double MeasurePrefixWidth(string lineText, int column)
+    {
+        if (column <= 0 || lineText.Length == 0)
+        {
+            return 0;
+        }
+
+        var clamped = Math.Min(column, lineText.Length);
+        return CreateFormattedText(lineText[..clamped], _foregroundBrush ?? Brushes.White).WidthIncludingTrailingWhitespace;
+    }
+
+    private double MeasureColumnX(string lineText, int lineStartOffset, int column)
+    {
+        var x = MeasurePrefixWidth(lineText, column);
+        if (_inlayHints.Count == 0 || column <= 0)
+        {
+            return x;
+        }
+
+        var targetOffset = lineStartOffset + Math.Min(column, lineText.Length);
+        foreach (var hint in _inlayHints)
+        {
+            if (hint.Position >= targetOffset)
+            {
+                break;
+            }
+
+            if (hint.Position >= lineStartOffset && !string.IsNullOrEmpty(hint.Label))
+            {
+                x += MeasureInlayHintSlotWidth(hint);
+            }
+        }
+
+        return x;
+    }
+
+    private int FindColumnAtX(string lineText, int lineStartOffset, double relativeX)
+    {
+        if (relativeX <= 0 || lineText.Length == 0)
+        {
+            return 0;
+        }
+
+        var low = 0;
+        var high = lineText.Length;
+        while (low < high)
+        {
+            var mid = (low + high) / 2;
+            if (MeasureColumnX(lineText, lineStartOffset, mid) < relativeX)
+            {
+                low = mid + 1;
+            }
+            else
+            {
+                high = mid;
+            }
+        }
+
+        if (low == 0)
+        {
+            return 0;
+        }
+
+        var prevWidth = MeasureColumnX(lineText, lineStartOffset, low - 1);
+        var currWidth = MeasureColumnX(lineText, lineStartOffset, low);
+        return (relativeX - prevWidth) <= (currWidth - relativeX) ? low - 1 : low;
+    }
+
+    protected override void OnGotFocus(GotFocusEventArgs e)
+    {
+        base.OnGotFocus(e);
+        _caretVisible = true;
+        _caretBlinkTimer.Start();
+        InvalidateVisual();
+    }
+
+    protected override void OnLostFocus(RoutedEventArgs e)
+    {
+        base.OnLostFocus(e);
+        _caretBlinkTimer.Stop();
+        _caretVisible = false;
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        Focus();
+
+        if (_document is null)
+        {
+            return;
+        }
+
+        var point = e.GetPosition(this);
+        var offset = HitTestOffset(point);
+
+        if (e.ClickCount >= 2)
+        {
+            SelectWordAt(offset);
+            e.Handled = true;
+            return;
+        }
+
+        var extendSelection = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (extendSelection)
+        {
+            if (_selectionAnchor < 0)
+            {
+                _selectionAnchor = _caretOffset;
+            }
+        }
+        else
+        {
+            _selectionAnchor = offset;
+        }
+
+        _caretOffset = offset;
+        _isDraggingSelection = true;
+        e.Pointer.Capture(this);
+        ResetCaretBlink();
+        EmitCaretPosition();
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (_document is null)
+        {
+            return;
+        }
+
+        var point = e.GetPosition(this);
+        if (!_isDraggingSelection)
+        {
+            UpdateDiagnosticHoverTip(point);
+            return;
+        }
+
+        _caretOffset = HitTestOffset(point);
+        HideCompletion();
+        HideSignatureHelp();
+        HideCodeActions();
+        HideHoverTip();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        InvalidateVisual();
+    }
+
+    private void UpdateDiagnosticHoverTip(Point point)
+    {
+        if (_diagnostics.Count == 0 || _document is null)
+        {
+            HideHoverTip();
+            return;
+        }
+
+        var offset = HitTestOffset(point);
+        var matching = _diagnostics
+            .Where(d =>
+            {
+                var end = d.Start + Math.Max(1, d.Length);
+                return offset >= d.Start && offset <= end;
+            })
+            .OrderByDescending(d => d.Severity)
+            .Take(4)
+            .ToList();
+
+        if (matching.Count == 0)
+        {
+            HideHoverTip();
+            return;
+        }
+
+        var text = string.Join('\n', matching.Select(d => $"{d.Id}: {d.Message}"));
+        if (!string.Equals(_hoverTipText, text, StringComparison.Ordinal))
+        {
+            ShowHoverTip(text, new Point(point.X + 10, point.Y + 18));
+        }
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (_isDraggingSelection)
+        {
+            _isDraggingSelection = false;
+            e.Pointer.Capture(null);
+            if (_selectionAnchor == _caretOffset)
+            {
+                _selectionAnchor = -1;
+            }
+        }
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        if (_document is null)
+        {
+            return;
+        }
+
+        if (_completionItems.Count > 0 && _completionPopupRect.Contains(e.GetPosition(this)))
+        {
+            const int maxVisible = 8;
+            var maxScroll = Math.Max(0, _completionItems.Count - maxVisible);
+            var delta = e.Delta.Y > 0 ? -3 : 3;
+            _completionScrollOffset = Math.Clamp(_completionScrollOffset + delta, 0, maxScroll);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            _horizontalOffset = Math.Max(0, _horizontalOffset - e.Delta.Y * _charWidth * 6);
+        }
+        else
+        {
+            _verticalOffset -= e.Delta.Y * _lineHeight * 3;
+            _horizontalOffset = Math.Max(0, _horizontalOffset - e.Delta.X * _charWidth * 6);
+            ClampScrollOffsets();
+        }
+
+        EmitViewportChanged();
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    protected override void OnTextInput(TextInputEventArgs e)
+    {
+        base.OnTextInput(e);
+        if (_document is null || string.IsNullOrEmpty(e.Text))
+        {
+            return;
+        }
+
+        // Ignorujeme kontrolní znaky (Enter/Tab/Backspace řeší OnKeyDown).
+        if (e.Text.Length == 1 && char.IsControl(e.Text[0]))
+        {
+            return;
+        }
+
+        if (e.Text.Length == 1)
+        {
+            var ch = e.Text[0];
+            var closePair = ch switch
+            {
+                '(' => ')',
+                '[' => ']',
+                '{' => '}',
+                '"' => '"',
+                '\'' => '\'',
+                _ => '\0'
+            };
+
+            // Přeskočení uzavírací závorky/uvozovky, pokud už stojí hned za kurzorem.
+            if (!TryGetSelectionRange(out _, out _) &&
+                ch is ')' or ']' or '}' or '"' or '\'' &&
+                _caretOffset < _document.Length &&
+                _document.GetText(_caretOffset, 1)[0] == ch)
+            {
+                _caretOffset++;
+                ResetCaretBlink();
+                EnsureCaretVisible();
+                EmitCaretPosition();
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+
+            // Automatické doplnění párové závorky/uvozovky (nebo obalení výběru).
+            if (closePair != '\0')
+            {
+                if (TryGetSelectionRange(out var selStart, out var selEnd))
+                {
+                    var selected = _document.GetText(selStart, selEnd - selStart);
+                    _document.Replace(selStart, selEnd - selStart, $"{ch}{selected}{closePair}");
+                    _selectionAnchor = selStart + 1;
+                    _caretOffset = selEnd + 1;
+                }
+                else
+                {
+                    _document.Insert(_caretOffset, $"{ch}{closePair}");
+                    _caretOffset++;
+                }
+
+                ResetCaretBlink();
+                EnsureCaretVisible();
+                EmitCaretPosition();
+                DocumentModified?.Invoke(this, _document);
+                InvalidateVisual();
+
+                if (ch == '(')
+                {
+                    SignatureHelpRequested?.Invoke(this, (_document, _caretOffset));
+                }
+
+                e.Handled = true;
+                return;
+            }
+        }
+
+        InsertTextAtCaret(e.Text);
+
+        if (e.Text.Length == 1)
+        {
+            var ch = e.Text[0];
+            if (ch is '(' or ',')
+            {
+                SignatureHelpRequested?.Invoke(this, (_document, _caretOffset));
+            }
+            else if (ch == ')')
+            {
+                HideSignatureHelp();
+            }
+
+            if (ch == '.' || char.IsLetter(ch) || ch == '_')
+            {
+                CompletionRequested?.Invoke(this, (_document, _caretOffset, ch == '.'));
+            }
+            else if (char.IsWhiteSpace(ch) || ch is ';' or ',' or ')' or ']' or '}' or '{' or '(')
+            {
+                HideCompletion();
+            }
+        }
+
+        e.Handled = true;
+    }
+
+    protected override async void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (_document is null)
+        {
+            return;
+        }
+
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+
+        switch (e.Key)
+        {
+            case Key.Enter when alt:
+                HideCompletion();
+                CodeActionsRequested?.Invoke(this, (_document, _caretOffset));
+                e.Handled = true;
+                break;
+            case Key.Up when alt:
+                MoveCurrentLine(-1);
+                e.Handled = true;
+                break;
+            case Key.Down when alt:
+                MoveCurrentLine(1);
+                e.Handled = true;
+                break;
+            case Key.OemQuestion when ctrl:
+            case Key.Divide when ctrl:
+                ToggleLineComment();
+                e.Handled = true;
+                break;
+            case Key.D when ctrl:
+                DuplicateCurrentLine();
+                e.Handled = true;
+                break;
+            case Key.Space when ctrl && shift:
+                SignatureHelpRequested?.Invoke(this, (_document, _caretOffset));
+                e.Handled = true;
+                break;
+            case Key.Space when ctrl:
+                CompletionRequested?.Invoke(this, (_document, _caretOffset, true));
+                e.Handled = true;
+                break;
+            case Key.Left:
+                HideCompletion();
+                MoveCaretHorizontal(-1, shift);
+                if (_signatureHelp is not null)
+                {
+                    SignatureHelpRequested?.Invoke(this, (_document, _caretOffset));
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Right:
+                HideCompletion();
+                MoveCaretHorizontal(1, shift);
+                if (_signatureHelp is not null)
+                {
+                    SignatureHelpRequested?.Invoke(this, (_document, _caretOffset));
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Up:
+                if (_codeActions.Count > 0)
+                {
+                    _selectedCodeActionIndex = Math.Max(0, _selectedCodeActionIndex - 1);
+                    InvalidateVisual();
+                }
+                else if (_completionItems.Count > 0)
+                {
+                    _selectedCompletionIndex = Math.Max(0, _selectedCompletionIndex - 1);
+                    if (_selectedCompletionIndex < _completionScrollOffset)
+                    {
+                        _completionScrollOffset = _selectedCompletionIndex;
+                    }
+
+                    InvalidateVisual();
+                }
+                else if (_signatureHelp is { Overloads.Count: > 1 })
+                {
+                    var count = _signatureHelp.Overloads.Count;
+                    _activeSignatureOverloadIndex = (_activeSignatureOverloadIndex - 1 + count) % count;
+                    InvalidateVisual();
+                }
+                else
+                {
+                    MoveCaretVertical(-1, shift);
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Down:
+                if (_codeActions.Count > 0)
+                {
+                    _selectedCodeActionIndex = Math.Min(_codeActions.Count - 1, _selectedCodeActionIndex + 1);
+                    InvalidateVisual();
+                }
+                else if (_completionItems.Count > 0)
+                {
+                    const int maxVisible = 8;
+                    _selectedCompletionIndex = Math.Min(_completionItems.Count - 1, _selectedCompletionIndex + 1);
+                    if (_selectedCompletionIndex >= _completionScrollOffset + maxVisible)
+                    {
+                        _completionScrollOffset = _selectedCompletionIndex - maxVisible + 1;
+                    }
+
+                    InvalidateVisual();
+                }
+                else if (_signatureHelp is { Overloads.Count: > 1 })
+                {
+                    var count = _signatureHelp.Overloads.Count;
+                    _activeSignatureOverloadIndex = (_activeSignatureOverloadIndex + 1) % count;
+                    InvalidateVisual();
+                }
+                else
+                {
+                    MoveCaretVertical(1, shift);
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Home:
+                HideCompletion();
+                if (ctrl)
+                {
+                    MoveCaretTo(0, shift);
+                }
+                else
+                {
+                    var (line, _) = _document.GetPosition(_caretOffset);
+                    MoveCaretTo(_document.GetLineStartOffset(line), shift);
+                }
+
+                if (_signatureHelp is not null)
+                {
+                    SignatureHelpRequested?.Invoke(this, (_document, _caretOffset));
+                }
+
+                e.Handled = true;
+                break;
+            case Key.End:
+                HideCompletion();
+                if (ctrl)
+                {
+                    MoveCaretTo(_document.Length, shift);
+                }
+                else
+                {
+                    var (line, _) = _document.GetPosition(_caretOffset);
+                    MoveCaretTo(_document.GetLineStartOffset(line) + _document.GetLineLength(line), shift);
+                }
+
+                if (_signatureHelp is not null)
+                {
+                    SignatureHelpRequested?.Invoke(this, (_document, _caretOffset));
+                }
+
+                e.Handled = true;
+                break;
+            case Key.PageUp:
+                if (_completionItems.Count > 0)
+                {
+                    const int maxVisible = 8;
+                    _selectedCompletionIndex = Math.Max(0, _selectedCompletionIndex - maxVisible);
+                    _completionScrollOffset = Math.Min(_completionScrollOffset, _selectedCompletionIndex);
+                    InvalidateVisual();
+                }
+                else
+                {
+                    MoveCaretVertical(-Math.Max(1, VisibleLineCount - 1), shift);
+                }
+
+                e.Handled = true;
+                break;
+            case Key.PageDown:
+                if (_completionItems.Count > 0)
+                {
+                    const int maxVisible = 8;
+                    var maxScroll = Math.Max(0, _completionItems.Count - maxVisible);
+                    _selectedCompletionIndex = Math.Min(_completionItems.Count - 1, _selectedCompletionIndex + maxVisible);
+                    if (_selectedCompletionIndex >= _completionScrollOffset + maxVisible)
+                    {
+                        _completionScrollOffset = Math.Min(maxScroll, _selectedCompletionIndex - maxVisible + 1);
+                    }
+
+                    InvalidateVisual();
+                }
+                else
+                {
+                    MoveCaretVertical(Math.Max(1, VisibleLineCount - 1), shift);
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Enter:
+                if (_codeActions.Count > 0)
+                {
+                    ApplySelectedCodeAction();
+                }
+                else if (_completionItems.Count > 0)
+                {
+                    CommitSelectedCompletion();
+                }
+                else
+                {
+                    HandleSmartEnter();
+                    if (_signatureHelp is not null)
+                    {
+                        SignatureHelpRequested?.Invoke(this, (_document, _caretOffset));
+                    }
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Tab:
+                if (_completionItems.Count > 0)
+                {
+                    CommitSelectedCompletion();
+                }
+                else if (shift || TryGetSelectionRange(out var tabSelStart, out var tabSelEnd) && _document.GetLineFromOffset(tabSelStart) != _document.GetLineFromOffset(tabSelEnd))
+                {
+                    IndentSelection(unindent: shift);
+                }
+                else
+                {
+                    InsertTextAtCaret(new string(' ', SpacesPerTab));
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Back:
+                HandleBackspace();
+                if (_completionItems.Count > 0)
+                {
+                    CompletionRequested?.Invoke(this, (_document, _caretOffset, false));
+                }
+
+                if (_signatureHelp is not null)
+                {
+                    SignatureHelpRequested?.Invoke(this, (_document, _caretOffset));
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Delete:
+                HandleDelete();
+                HideCompletion();
+                if (_signatureHelp is not null)
+                {
+                    SignatureHelpRequested?.Invoke(this, (_document, _caretOffset));
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Escape:
+                if (_codeActions.Count > 0)
+                {
+                    HideCodeActions();
+                    e.Handled = true;
+                }
+
+                if (_completionItems.Count > 0)
+                {
+                    HideCompletion();
+                    e.Handled = true;
+                }
+
+                if (_signatureHelp is not null)
+                {
+                    HideSignatureHelp();
+                    e.Handled = true;
+                }
+
+                HideHoverTip();
+                break;
+            case Key.A when ctrl:
+                _selectionAnchor = 0;
+                _caretOffset = _document.Length;
+                EmitCaretPosition();
+                InvalidateVisual();
+                e.Handled = true;
+                break;
+            case Key.Z when ctrl && shift:
+            case Key.Y when ctrl:
+                if (_document.Redo(out var redoCaret))
+                {
+                    _caretOffset = Math.Clamp(redoCaret, 0, _document.Length);
+                    _selectionAnchor = -1;
+                    DocumentModified?.Invoke(this, _document);
+                    EnsureCaretVisible();
+                    EmitCaretPosition();
+                    InvalidateVisual();
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Z when ctrl:
+                if (_document.Undo(out var undoCaret))
+                {
+                    _caretOffset = Math.Clamp(undoCaret, 0, _document.Length);
+                    _selectionAnchor = -1;
+                    DocumentModified?.Invoke(this, _document);
+                    EnsureCaretVisible();
+                    EmitCaretPosition();
+                    InvalidateVisual();
+                }
+
+                e.Handled = true;
+                break;
+            case Key.S when ctrl:
+                SaveRequested?.Invoke(this, _document);
+                e.Handled = true;
+                break;
+            case Key.C when ctrl:
+                await CopySelectionAsync();
+                e.Handled = true;
+                break;
+            case Key.X when ctrl:
+                await CopySelectionAsync();
+                DeleteSelection();
+                e.Handled = true;
+                break;
+            case Key.V when ctrl:
+                await PasteAsync();
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void InsertTextAtCaret(string text)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        if (TryGetSelectionRange(out var selStart, out var selEnd))
+        {
+            _document.Replace(selStart, selEnd - selStart, text);
+            _caretOffset = selStart + text.Length;
+            _selectionAnchor = -1;
+        }
+        else
+        {
+            _document.Insert(_caretOffset, text);
+            _caretOffset += text.Length;
+        }
+
+        DocumentModified?.Invoke(this, _document);
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        InvalidateVisual();
+    }
+
+    private void HandleSmartEnter()
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        DeleteSelection();
+        var (line, col) = _document.GetPosition(_caretOffset);
+        var lineText = _document.GetLine(line);
+        var indentEnd = 0;
+        while (indentEnd < lineText.Length && lineText[indentEnd] is ' ' or '\t')
+        {
+            indentEnd++;
+        }
+
+        var baseIndent = lineText[..indentEnd];
+        var beforeCaret = col > 0 ? lineText[..Math.Min(col, lineText.Length)].TrimEnd() : string.Empty;
+        var afterCaret = col < lineText.Length ? lineText[col..].TrimStart() : string.Empty;
+        var nl = _document.LineEnding;
+        var extraIndent = new string(' ', SpacesPerTab);
+
+        if (beforeCaret.EndsWith('{') && afterCaret.StartsWith('}'))
+        {
+            var insert = $"{nl}{baseIndent}{extraIndent}{nl}{baseIndent}";
+            _document.Insert(_caretOffset, insert);
+            _caretOffset += nl.Length + baseIndent.Length + extraIndent.Length;
+        }
+        else if (beforeCaret.EndsWith('{'))
+        {
+            var insert = $"{nl}{baseIndent}{extraIndent}";
+            _document.Insert(_caretOffset, insert);
+            _caretOffset += insert.Length;
+        }
+        else
+        {
+            var insert = $"{nl}{baseIndent}";
+            _document.Insert(_caretOffset, insert);
+            _caretOffset += insert.Length;
+        }
+
+        _selectionAnchor = -1;
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        DocumentModified?.Invoke(this, _document);
+        InvalidateVisual();
+    }
+
+    private void IndentSelection(bool unindent)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        var hasSel = TryGetSelectionRange(out var selStart, out var selEnd);
+        var firstLine = _document.GetLineFromOffset(hasSel ? selStart : _caretOffset);
+        var lastLine = _document.GetLineFromOffset(hasSel ? Math.Max(selStart, selEnd - 1) : _caretOffset);
+        var indent = new string(' ', SpacesPerTab);
+        var totalDelta = 0;
+
+        for (var line = lastLine; line >= firstLine; line--)
+        {
+            var lineStart = _document.GetLineStartOffset(line);
+            var lineText = _document.GetLine(line);
+            if (unindent)
+            {
+                var remove = 0;
+                if (lineText.StartsWith('\t'))
+                {
+                    remove = 1;
+                }
+                else
+                {
+                    while (remove < SpacesPerTab && remove < lineText.Length && lineText[remove] == ' ')
+                    {
+                        remove++;
+                    }
+                }
+
+                if (remove > 0)
+                {
+                    _document.Delete(lineStart, remove);
+                    totalDelta -= remove;
+                }
+            }
+            else
+            {
+                _document.Insert(lineStart, indent);
+                totalDelta += indent.Length;
+            }
+        }
+
+        if (hasSel)
+        {
+            _selectionAnchor = _document.GetLineStartOffset(firstLine);
+            _caretOffset = Math.Clamp(selEnd + totalDelta, 0, _document.Length);
+        }
+        else
+        {
+            _caretOffset = Math.Clamp(_caretOffset + totalDelta, 0, _document.Length);
+        }
+
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        DocumentModified?.Invoke(this, _document);
+        InvalidateVisual();
+    }
+
+    private void ToggleLineComment()
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        var hasSel = TryGetSelectionRange(out var selStart, out var selEnd);
+        var firstLine = _document.GetLineFromOffset(hasSel ? selStart : _caretOffset);
+        var lastLine = _document.GetLineFromOffset(hasSel ? Math.Max(selStart, selEnd - 1) : _caretOffset);
+
+        var allCommented = true;
+        for (var line = firstLine; line <= lastLine; line++)
+        {
+            var trimmed = _document.GetLine(line).TrimStart();
+            if (trimmed.Length > 0 && !trimmed.StartsWith("//", StringComparison.Ordinal))
+            {
+                allCommented = false;
+                break;
+            }
+        }
+
+        var totalDelta = 0;
+        for (var line = lastLine; line >= firstLine; line--)
+        {
+            var lineStart = _document.GetLineStartOffset(line);
+            var lineText = _document.GetLine(line);
+            var indentLen = 0;
+            while (indentLen < lineText.Length && lineText[indentLen] is ' ' or '\t')
+            {
+                indentLen++;
+            }
+
+            if (allCommented)
+            {
+                if (indentLen + 1 < lineText.Length && lineText[indentLen] == '/' && lineText[indentLen + 1] == '/')
+                {
+                    var removeLen = indentLen + 2 < lineText.Length && lineText[indentLen + 2] == ' ' ? 3 : 2;
+                    _document.Delete(lineStart + indentLen, removeLen);
+                    totalDelta -= removeLen;
+                }
+            }
+            else if (lineText.Trim().Length > 0)
+            {
+                _document.Insert(lineStart + indentLen, "// ");
+                totalDelta += 3;
+            }
+        }
+
+        _caretOffset = Math.Clamp(_caretOffset + totalDelta, 0, _document.Length);
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        DocumentModified?.Invoke(this, _document);
+        InvalidateVisual();
+    }
+
+    private void DuplicateCurrentLine()
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        var (line, col) = _document.GetPosition(_caretOffset);
+        var lineStart = _document.GetLineStartOffset(line);
+        var lineText = _document.GetLine(line);
+        var insertAt = lineStart + lineText.Length;
+        var insertText = $"{_document.LineEnding}{lineText}";
+        _document.Insert(insertAt, insertText);
+        _caretOffset = insertAt + _document.LineEnding.Length + col;
+        _selectionAnchor = -1;
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        DocumentModified?.Invoke(this, _document);
+        InvalidateVisual();
+    }
+
+    private void MoveCurrentLine(int direction)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        var (line, col) = _document.GetPosition(_caretOffset);
+        var targetLine = line + direction;
+        if (targetLine < 0 || targetLine >= _document.LineCount)
+        {
+            return;
+        }
+
+        var currentText = _document.GetLine(line);
+        var targetText = _document.GetLine(targetLine);
+        var nl = _document.LineEnding;
+
+        var firstLine = Math.Min(line, targetLine);
+        var firstStart = _document.GetLineStartOffset(firstLine);
+        var secondEnd = _document.GetLineStartOffset(firstLine + 1) + _document.GetLineLength(firstLine + 1);
+        var replacement = direction < 0
+            ? $"{currentText}{nl}{targetText}"
+            : $"{targetText}{nl}{currentText}";
+
+        _document.Replace(firstStart, secondEnd - firstStart, replacement);
+        _caretOffset = _document.GetLineStartOffset(targetLine) + Math.Min(col, currentText.Length);
+        _selectionAnchor = -1;
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        DocumentModified?.Invoke(this, _document);
+        InvalidateVisual();
+    }
+
+    private void HandleBackspace()
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        if (DeleteSelection())
+        {
+            return;
+        }
+
+        if (_caretOffset <= 0)
+        {
+            return;
+        }
+
+        var deleteLen = 1;
+        var deleteStart = _caretOffset - 1;
+
+        // Smazání prázdného páru závorek/uvozovek `()`, `[]`, `{}`, `""`, `''`.
+        if (_caretOffset < _document.Length)
+        {
+            var prevCh = _document.GetText(_caretOffset - 1, 1)[0];
+            var nextCh = _document.GetText(_caretOffset, 1)[0];
+            if ((prevCh == '(' && nextCh == ')') ||
+                (prevCh == '[' && nextCh == ']') ||
+                (prevCh == '{' && nextCh == '}') ||
+                (prevCh == '"' && nextCh == '"') ||
+                (prevCh == '\'' && nextCh == '\''))
+            {
+                deleteStart = _caretOffset - 1;
+                deleteLen = 2;
+            }
+        }
+
+        // Správné smazání CRLF jako jednoho konce řádku.
+        if (deleteLen == 1 && deleteStart > 0 && _document.GetText(deleteStart, 1) == "\n" && _document.GetText(deleteStart - 1, 1) == "\r")
+        {
+            deleteStart--;
+            deleteLen = 2;
+        }
+
+        _document.Delete(deleteStart, deleteLen);
+        _caretOffset = deleteStart;
+        DocumentModified?.Invoke(this, _document);
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        InvalidateVisual();
+    }
+
+    private void HandleDelete()
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        if (DeleteSelection())
+        {
+            return;
+        }
+
+        if (_caretOffset >= _document.Length)
+        {
+            return;
+        }
+
+        var deleteLen = 1;
+        if (_caretOffset + 1 < _document.Length && _document.GetText(_caretOffset, 2) == "\r\n")
+        {
+            deleteLen = 2;
+        }
+
+        _document.Delete(_caretOffset, deleteLen);
+        DocumentModified?.Invoke(this, _document);
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        InvalidateVisual();
+    }
+
+    private bool DeleteSelection()
+    {
+        if (_document is null || !TryGetSelectionRange(out var selStart, out var selEnd))
+        {
+            return false;
+        }
+
+        _document.Delete(selStart, selEnd - selStart);
+        _caretOffset = selStart;
+        _selectionAnchor = -1;
+        DocumentModified?.Invoke(this, _document);
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        InvalidateVisual();
+        return true;
+    }
+
+    private void MoveCaretHorizontal(int delta, bool extendSelection)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        var target = _caretOffset;
+        if (delta < 0)
+        {
+            target = Math.Max(0, target - 1);
+            if (target > 0 && _document.GetText(target - 1, 2) == "\r\n")
+            {
+                target--;
+            }
+        }
+        else if (delta > 0)
+        {
+            target = Math.Min(_document.Length, target + 1);
+            if (target < _document.Length && target > 0 && _document.GetText(target - 1, 2) == "\r\n")
+            {
+                target++;
+            }
+        }
+
+        MoveCaretTo(target, extendSelection);
+    }
+
+    private void MoveCaretVertical(int deltaLines, bool extendSelection)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        var (line, col) = _document.GetPosition(_caretOffset);
+        var targetLine = Math.Clamp(line + deltaLines, 0, Math.Max(0, _document.LineCount - 1));
+        var targetOffset = _document.GetOffset(targetLine, col);
+        MoveCaretTo(targetOffset, extendSelection);
+    }
+
+    private void MoveCaretTo(int offset, bool extendSelection)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        if (extendSelection)
+        {
+            if (_selectionAnchor < 0)
+            {
+                _selectionAnchor = _caretOffset;
+            }
+        }
+        else
+        {
+            _selectionAnchor = -1;
+        }
+
+        _caretOffset = Math.Clamp(offset, 0, _document.Length);
+        ResetCaretBlink();
+        EnsureCaretVisible();
+        EmitCaretPosition();
+        InvalidateVisual();
+    }
+
+    private int HitTestOffset(Point point)
+    {
+        if (_document is null)
+        {
+            return 0;
+        }
+
+        var lineIndex = Math.Clamp((int)Math.Floor((point.Y + _verticalOffset) / _lineHeight), 0, Math.Max(0, _document.LineCount - 1));
+        var lineStartOffset = _document.GetLineStartOffset(lineIndex);
+        var lineText = _document.GetLine(lineIndex);
+        var relativeX = point.X - GetTextOriginX() + _horizontalOffset;
+        var column = FindColumnAtX(lineText, lineStartOffset, relativeX);
+        return _document.GetOffset(lineIndex, column);
+    }
+
+    private void SelectWordAt(int offset)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        var (line, col) = _document.GetPosition(offset);
+        var lineText = _document.GetLine(line);
+        if (lineText.Length == 0)
+        {
+            return;
+        }
+
+        var start = Math.Clamp(col, 0, lineText.Length - 1);
+        var end = start;
+        var isWord = IsWordChar(lineText[start]);
+
+        while (start > 0 && IsWordChar(lineText[start - 1]) == isWord)
+        {
+            start--;
+        }
+
+        while (end < lineText.Length && IsWordChar(lineText[end]) == isWord)
+        {
+            end++;
+        }
+
+        var lineStart = _document.GetLineStartOffset(line);
+        _selectionAnchor = lineStart + start;
+        _caretOffset = lineStart + end;
+        EmitCaretPosition();
+        InvalidateVisual();
+    }
+
+    private static bool IsWordChar(char ch) => char.IsLetterOrDigit(ch) || ch == '_';
+
+    private bool TryGetSelectionRange(out int start, out int end)
+    {
+        if (_selectionAnchor < 0 || _selectionAnchor == _caretOffset)
+        {
+            start = 0;
+            end = 0;
+            return false;
+        }
+
+        start = Math.Min(_selectionAnchor, _caretOffset);
+        end = Math.Max(_selectionAnchor, _caretOffset);
+        return true;
+    }
+
+    private async Task CopySelectionAsync()
+    {
+        if (_document is null || !TryGetSelectionRange(out var selStart, out var selEnd))
+        {
+            return;
+        }
+
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is not null)
+        {
+            await clipboard.SetTextAsync(_document.GetText(selStart, selEnd - selStart));
+        }
+    }
+
+    private async Task PasteAsync()
+    {
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null)
+        {
+            return;
+        }
+
+        var text = await clipboard.GetTextAsync();
+        if (!string.IsNullOrEmpty(text))
+        {
+            InsertTextAtCaret(text);
+        }
+    }
+
+    private void EnsureCaretVisible()
+    {
+        if (_document is null || Bounds.Height <= 0)
+        {
+            return;
+        }
+
+        var (line, col) = _document.GetPosition(_caretOffset);
+        var caretY = line * _lineHeight;
+        if (caretY < _verticalOffset)
+        {
+            _verticalOffset = caretY;
+        }
+        else if (caretY + _lineHeight > _verticalOffset + Bounds.Height)
+        {
+            _verticalOffset = caretY + _lineHeight - Bounds.Height;
+        }
+
+        var textAreaWidth = Math.Max(40, Bounds.Width - GetTextOriginX() - 16);
+        var caretX = MeasureColumnX(_document.GetLine(line), _document.GetLineStartOffset(line), col);
+        if (caretX < _horizontalOffset)
+        {
+            _horizontalOffset = caretX;
+        }
+        else if (caretX + _charWidth > _horizontalOffset + textAreaWidth)
+        {
+            _horizontalOffset = caretX + _charWidth - textAreaWidth;
+        }
+
+        ClampScrollOffsets();
+        EmitViewportChanged();
+    }
+
+    private void ResetCaretBlink()
+    {
+        _caretVisible = true;
+        if (IsFocused)
+        {
+            _caretBlinkTimer.Stop();
+            _caretBlinkTimer.Start();
+        }
+    }
+
+    private void EmitLineMarkers()
+    {
+        var markers = new Dictionary<int, DiagnosticSeverity>();
+        if (_document is not null && _diagnostics.Count > 0)
+        {
+            foreach (var diag in _diagnostics)
+            {
+                var line = _document.GetLineFromOffset(diag.Start);
+                if (!markers.TryGetValue(line, out var existing) || diag.Severity > existing)
+                {
+                    markers[line] = diag.Severity;
+                }
+            }
+        }
+
+        LineMarkersChanged?.Invoke(this, markers);
+    }
+
+    private void EmitCaretPosition()
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        var (line, col) = _document.GetPosition(_caretOffset);
+        CaretPositionChanged?.Invoke(this, (line + 1, col + 1));
+    }
+
+    private void EmitViewportChanged() => ViewportChanged?.Invoke(this, EventArgs.Empty);
+
+    private void OnDocumentContentChanged(object? sender, TextDocumentChangedEventArgs e)
+    {
+        EmitViewportChanged();
+        InvalidateVisual();
+    }
+
+    private void OnThemeChanged(object? sender, ThemeDefinition e) =>
+        Dispatcher.UIThread.Post(InvalidateThemeCache);
+
+    private void OnEditorFontChanged(object? sender, EditorFontSettings font) =>
+        Dispatcher.UIThread.Post(() => ApplyFont(font.FontFamily, font.FontSize));
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        ClampScrollOffsets();
+        EmitViewportChanged();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _caretBlinkTimer.Stop();
+        if (_themeService is not null)
+        {
+            _themeService.ThemeChanged -= OnThemeChanged;
+        }
+
+        if (_uiSettings is not null)
+        {
+            _uiSettings.EditorFontChanged -= OnEditorFontChanged;
+        }
+
+        if (_document is not null)
+        {
+            _document.ContentChanged -= OnDocumentContentChanged;
+        }
+    }
+}

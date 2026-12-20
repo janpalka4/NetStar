@@ -1,0 +1,64 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="NetStar.Avalonia.Controls.TerminalControl"
+             Background="{DynamicResource Editor.Background}">
+
+  <Grid RowDefinitions="Auto,*">
+
+    <!-- Header bar with terminal instance tabs and actions -->
+    <Border Grid.Row="0"
+            Background="{DynamicResource Theme.Card}"
+            BorderBrush="{DynamicResource Theme.Border}"
+            BorderThickness="0,0,0,1"
+            Padding="6,3">
+      <Grid ColumnDefinitions="*,Auto">
+        <!-- Scrollable tab strip -->
+        <ScrollViewer Grid.Column="0"
+                      HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Disabled">
+          <StackPanel x:Name="TabStripPanel"
+                      Orientation="Horizontal"
+                      Spacing="4"
+                      VerticalAlignment="Center" />
+        </ScrollViewer>
+
+        <!-- Actions -->
+        <StackPanel Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="2"
+                    Margin="8,0,0,0"
+                    VerticalAlignment="Center">
+          <Button x:Name="NewTabButton"
+                  Classes="ghost"
+                  Padding="7,2"
+                  FontSize="12"
+                  FontWeight="SemiBold"
+                  Click="OnNewTabClicked">
+            <TextBlock Text="+" />
+          </Button>
+          <Button x:Name="ClearButton"
+                  Classes="ghost"
+                  Padding="8,2"
+                  FontSize="11"
+                  Click="OnClearClicked">
+            <TextBlock x:Name="ClearButtonText" Text="Clear" />
+          </Button>
+          <Button x:Name="RestartButton"
+                  Classes="ghost"
+                  Padding="8,2"
+                  FontSize="11"
+                  Click="OnRestartClicked">
+            <TextBlock x:Name="RestartButtonText" Text="Restart" />
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Active interactive PTY terminal canvas (no TextBox) -->
+    <Border x:Name="TerminalHostBorder"
+            Grid.Row="1"
+            Background="{DynamicResource Editor.Background}"
+            PointerPressed="OnTerminalSurfacePointerPressed" />
+
+  </Grid>
+</UserControl>

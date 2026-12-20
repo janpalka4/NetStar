@@ -1,0 +1,29 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:editor="using:NetStar.Avalonia.Controls.Editor"
+             x:Class="NetStar.Avalonia.Controls.Editor.EditorHostControl"
+             Background="{DynamicResource Editor.Background}">
+
+  <Grid RowDefinitions="Auto,*">
+    <!-- Tab Bar -->
+    <Border x:Name="TabBarBorder"
+            Grid.Row="0"
+            Background="{DynamicResource Theme.Card}"
+            BorderBrush="{DynamicResource Theme.Border}"
+            BorderThickness="0,0,0,1"
+            IsVisible="False">
+      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="TabStrip" Orientation="Horizontal" Spacing="0" />
+      </ScrollViewer>
+    </Border>
+
+    <!-- Editor + Minimap -->
+    <Grid x:Name="EditorArea" Grid.Row="1" ColumnDefinitions="*,Auto" IsVisible="False">
+      <editor:CodeEditorControl x:Name="Editor" Grid.Column="0" />
+      <editor:MinimapControl x:Name="Minimap" Grid.Column="1" />
+    </Grid>
+
+    <!-- Empty State -->
+    <ContentControl x:Name="EmptyStateHost" Grid.Row="1" />
+  </Grid>
+</UserControl>

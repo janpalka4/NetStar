@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>NetStar.Desktop</RootNamespace>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetStar.Avalonia\NetStar.Avalonia.csproj" />
+    <ProjectReference Include="..\NetStar.Core\NetStar.Core.csproj" />
+    <ProjectReference Include="..\NetStar.Sdk\NetStar.Sdk.csproj" />
+  </ItemGroup>
+
+  <!-- Vestavěné pluginy se staví společně s řešení, ale nekopírují se do hlavního bin/ -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.CSharp\NetStar.Plugin.CSharp.csproj"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <Target Name="CopyPlugins" AfterTargets="Build">
+    <ItemGroup>
+      <CSharpPluginFiles Include="..\..\plugins\NetStar.Plugin.CSharp\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CSharpPluginFiles)"
+          DestinationFiles="@(CSharpPluginFiles->'$(OutputPath)plugins\NetStar.Plugin.CSharp\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>
