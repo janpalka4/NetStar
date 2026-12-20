@@ -1,0 +1,311 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NetStar.Avalonia.Views.NewProjectWizardWindow"
+        Title="New Project or Solution"
+        Width="940"
+        Height="660"
+        MinWidth="800"
+        MinHeight="540"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Theme.Background}">
+
+  <LayoutTransformControl x:Name="UiScaleHost">
+    <Grid RowDefinitions="Auto,*,Auto" Margin="24,20">
+
+      <!-- Header & Step Indicator -->
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,18">
+        <StackPanel Grid.Column="0" Spacing="4">
+          <TextBlock x:Name="WizardTitleText" Classes="heading" Text="Create a new project or solution" FontSize="20" />
+          <TextBlock x:Name="WizardSubtitleText" Classes="muted" Text="Choose a template provided by installed plugins and configure all options." FontSize="12.5" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Border x:Name="Step1Badge"
+                  CornerRadius="12"
+                  Padding="10,4"
+                  Background="{DynamicResource Theme.Primary}"
+                  BorderBrush="{DynamicResource Theme.Border}"
+                  BorderThickness="1">
+            <TextBlock x:Name="Step1BadgeText"
+                       Text="1. Template"
+                       FontSize="11.5"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource Theme.PrimaryForeground}" />
+          </Border>
+          <TextBlock Classes="muted" Text="›" VerticalAlignment="Center" FontSize="14" />
+          <Border x:Name="Step2Badge"
+                  CornerRadius="12"
+                  Padding="10,4"
+                  Background="{DynamicResource Theme.Secondary}"
+                  BorderBrush="{DynamicResource Theme.Border}"
+                  BorderThickness="1">
+            <TextBlock x:Name="Step2BadgeText"
+                       Text="2. Configure &amp; Options"
+                       FontSize="11.5"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource Theme.SecondaryForeground}" />
+          </Border>
+        </StackPanel>
+      </Grid>
+
+      <!-- Main Body -->
+      <Grid Grid.Row="1">
+
+        <!-- STEP 1: Select Template -->
+        <Grid x:Name="Step1Panel" RowDefinitions="Auto,*" IsVisible="True">
+          <!-- Filters -->
+          <Grid Grid.Row="0" ColumnDefinitions="*,150,140" Margin="0,0,0,12">
+            <TextBox x:Name="SearchBox"
+                     Grid.Column="0"
+                     Classes="shadcn"
+                     Watermark="Search templates by name, short name, or tag..."
+                     Margin="0,0,8,0"
+                     TextChanged="OnSearchTextChanged" />
+            <ComboBox x:Name="TypeFilterCombo"
+                      Grid.Column="1"
+                      Classes="shadcn"
+                      HorizontalAlignment="Stretch"
+                      Margin="0,0,8,0"
+                      SelectedIndex="0"
+                      SelectionChanged="OnFilterSelectionChanged">
+              <ComboBoxItem Content="All types" Tag="all" />
+              <ComboBoxItem Content="Projects" Tag="project" />
+              <ComboBoxItem Content="Solutions" Tag="solution" />
+            </ComboBox>
+            <ComboBox x:Name="LanguageFilterCombo"
+                      Grid.Column="2"
+                      Classes="shadcn"
+                      HorizontalAlignment="Stretch"
+                      SelectedIndex="0"
+                      SelectionChanged="OnFilterSelectionChanged" />
+          </Grid>
+
+          <!-- List + Details Preview -->
+          <Grid Grid.Row="1" ColumnDefinitions="*,300">
+            <Border Grid.Column="0"
+                    Classes="card"
+                    Padding="8"
+                    Margin="0,0,12,0">
+              <Grid>
+                <ScrollViewer x:Name="TemplateListScroll">
+                  <StackPanel x:Name="TemplateListPanel" Spacing="4" />
+                </ScrollViewer>
+                <StackPanel x:Name="TemplateLoadingPanel"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="8"
+                            IsVisible="False">
+                  <TextBlock x:Name="LoadingTemplatesText"
+                             Classes="muted"
+                             Text="Loading templates from plugins..."
+                             FontSize="12.5"
+                             HorizontalAlignment="Center" />
+                  <ProgressBar Classes="shadcn" IsIndeterminate="True" Width="180" />
+                </StackPanel>
+                <TextBlock x:Name="NoTemplatesText"
+                           Classes="muted"
+                           Text="No templates found."
+                           FontSize="12.5"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Margin="20"
+                           IsVisible="False" />
+              </Grid>
+            </Border>
+
+            <!-- Selected Template Preview -->
+            <Border Grid.Column="1" Classes="card" Padding="18">
+              <ScrollViewer>
+                <StackPanel x:Name="TemplatePreviewPanel" Spacing="10">
+                  <TextBlock x:Name="PreviewEmptyText"
+                             Classes="muted"
+                             Text="Select a template to see details."
+                             FontSize="12.5"
+                             TextWrapping="Wrap" />
+                  <StackPanel x:Name="PreviewContentPanel" Spacing="10" IsVisible="False">
+                    <Grid ColumnDefinitions="Auto,*">
+                      <ContentControl x:Name="PreviewIconHost" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0" />
+                      <TextBlock x:Name="PreviewNameText" Grid.Column="1" Classes="heading" FontSize="15.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Border CornerRadius="4"
+                              Padding="6,2"
+                              Background="{DynamicResource Theme.Secondary}"
+                              BorderBrush="{DynamicResource Theme.Border}"
+                              BorderThickness="1">
+                        <TextBlock x:Name="PreviewShortNameText" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource Theme.SecondaryForeground}" />
+                      </Border>
+                      <Border CornerRadius="4"
+                              Padding="6,2"
+                              Background="{DynamicResource Theme.Secondary}"
+                              BorderBrush="{DynamicResource Theme.Border}"
+                              BorderThickness="1">
+                        <TextBlock x:Name="PreviewTypeText" FontSize="11" Foreground="{DynamicResource Theme.SecondaryForeground}" />
+                      </Border>
+                      <Border x:Name="PreviewLangBadge"
+                              CornerRadius="4"
+                              Padding="6,2"
+                              Background="{DynamicResource Theme.Secondary}"
+                              BorderBrush="{DynamicResource Theme.Border}"
+                              BorderThickness="1">
+                        <TextBlock x:Name="PreviewLangText" FontSize="11" Foreground="{DynamicResource Theme.SecondaryForeground}" />
+                      </Border>
+                    </StackPanel>
+                    <Border Height="1" Background="{DynamicResource Theme.Border}" Margin="0,2" />
+                    <StackPanel Spacing="3">
+                      <TextBlock x:Name="PreviewAuthorLabel" Classes="muted" Text="Author" FontSize="11" FontWeight="SemiBold" />
+                      <TextBlock x:Name="PreviewAuthorText" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Spacing="3">
+                      <TextBlock x:Name="PreviewTagsLabel" Classes="muted" Text="Tags" FontSize="11" FontWeight="SemiBold" />
+                      <TextBlock x:Name="PreviewTagsText" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Spacing="3">
+                      <TextBlock x:Name="PreviewDescLabel" Classes="muted" Text="Description" FontSize="11" FontWeight="SemiBold" />
+                      <TextBlock x:Name="PreviewDescText" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </StackPanel>
+                </StackPanel>
+              </ScrollViewer>
+            </Border>
+          </Grid>
+        </Grid>
+
+        <!-- STEP 2: Configure Project & All Template Options -->
+        <Grid x:Name="Step2Panel" ColumnDefinitions="360,*" IsVisible="False">
+          <!-- Left: Core Project Settings -->
+          <Border Grid.Column="0" Classes="card" Padding="20" Margin="0,0,12,0">
+            <ScrollViewer>
+              <StackPanel Spacing="14">
+                <StackPanel Spacing="2">
+                  <TextBlock x:Name="SelectedTemplateHeader" Classes="heading" FontSize="15" TextWrapping="Wrap" />
+                  <TextBlock x:Name="SelectedTemplateSubtext" Classes="muted" FontSize="11.5" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <Border Height="1" Background="{DynamicResource Theme.Border}" />
+
+                <StackPanel Spacing="6">
+                  <TextBlock x:Name="NameLabelText" Text="Name" FontSize="12" FontWeight="Medium" />
+                  <TextBox x:Name="ProjectNameBox"
+                           Classes="shadcn"
+                           Watermark="e.g. MyAwesomeApp"
+                           TextChanged="OnConfigChanged" />
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                  <TextBlock x:Name="LocationLabelText" Text="Location" FontSize="12" FontWeight="Medium" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBox x:Name="ProjectLocationBox"
+                             Grid.Column="0"
+                             Classes="shadcn"
+                             Margin="0,0,8,0"
+                             TextChanged="OnConfigChanged" />
+                    <Button x:Name="BrowseButton"
+                            Grid.Column="1"
+                            Classes="secondary"
+                            Content="Browse..."
+                            Click="OnBrowseLocationClicked" />
+                  </Grid>
+                  <TextBlock x:Name="TargetPathPreviewText"
+                             Classes="muted"
+                             FontSize="11"
+                             TextWrapping="Wrap" />
+                </StackPanel>
+
+                <StackPanel x:Name="LanguagePanel" Spacing="6" IsVisible="False">
+                  <TextBlock x:Name="LanguageLabelText" Text="Language" FontSize="12" FontWeight="Medium" />
+                  <ComboBox x:Name="TemplateLanguageCombo"
+                            Classes="shadcn"
+                            HorizontalAlignment="Stretch"
+                            SelectionChanged="OnTemplateLanguageChanged" />
+                </StackPanel>
+
+                <StackPanel x:Name="SolutionWrapPanel" Spacing="8">
+                  <CheckBox x:Name="CreateSolutionCheckBox"
+                            Content="Create a solution file and add this project"
+                            FontSize="12"
+                            IsChecked="True"
+                            IsCheckedChanged="OnCreateSolutionToggled" />
+                  <StackPanel x:Name="SolutionNamePanel" Spacing="4" Margin="24,0,0,0">
+                    <TextBlock x:Name="SolutionNameLabelText" Text="Solution name" FontSize="11.5" Classes="muted" />
+                    <TextBox x:Name="SolutionNameBox"
+                             Classes="shadcn"
+                             Watermark="Same as project name" />
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+
+          <!-- Right: Dynamic Template Options -->
+          <Border Grid.Column="1" Classes="card" Padding="20">
+            <Grid RowDefinitions="Auto,Auto,*">
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                <TextBlock x:Name="OptionsHeaderText" Grid.Column="0" Classes="heading" Text="Template options" FontSize="15" VerticalAlignment="Center" />
+                <TextBlock x:Name="OptionsCountText" Grid.Column="1" Classes="muted" FontSize="11.5" VerticalAlignment="Center" />
+              </Grid>
+
+              <TextBox x:Name="OptionSearchBox"
+                       Grid.Row="1"
+                       Classes="shadcn"
+                       Watermark="Filter options..."
+                       Margin="0,0,0,10"
+                       TextChanged="OnOptionFilterChanged" />
+
+              <Grid Grid.Row="2">
+                <ScrollViewer x:Name="OptionsScroll">
+                  <StackPanel x:Name="OptionsPanel" Spacing="12" Margin="0,0,6,0" />
+                </ScrollViewer>
+                <StackPanel x:Name="OptionsLoadingPanel"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="8"
+                            IsVisible="False">
+                  <TextBlock x:Name="LoadingOptionsText"
+                             Classes="muted"
+                             Text="Loading template options..."
+                             FontSize="12"
+                             HorizontalAlignment="Center" />
+                  <ProgressBar Classes="shadcn" IsIndeterminate="True" Width="180" />
+                </StackPanel>
+                <TextBlock x:Name="NoOptionsText"
+                           Classes="muted"
+                           Text="This template has no additional options."
+                           FontSize="12"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           IsVisible="False" />
+              </Grid>
+            </Grid>
+          </Border>
+        </Grid>
+
+      </Grid>
+
+      <!-- Footer -->
+      <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,16,0,0">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock x:Name="ErrorText"
+                     Foreground="{DynamicResource Token.Diagnostic.Error}"
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     IsVisible="False" />
+          <TextBlock x:Name="StatusText"
+                     Classes="muted"
+                     FontSize="12"
+                     IsVisible="False" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <Button x:Name="CancelButton" Classes="secondary" Content="Cancel" Click="OnCancelClicked" />
+          <Button x:Name="BackButton" Classes="secondary" Content="Back" IsVisible="False" Click="OnBackClicked" />
+          <Button x:Name="NextButton" Classes="primary" Content="Next" IsEnabled="False" Click="OnNextClicked" />
+          <Button x:Name="CreateButton" Classes="primary" Content="Create" IsVisible="False" Click="OnCreateClicked" />
+        </StackPanel>
+      </Grid>
+
+    </Grid>
+  </LayoutTransformControl>
+</Window>

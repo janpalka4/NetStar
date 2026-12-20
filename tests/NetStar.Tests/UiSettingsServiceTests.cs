@@ -100,6 +100,63 @@ public sealed class UiSettingsServiceTests : IDisposable
         Assert.Equal("netstar.catppuccin-mocha", reloaded.ThemeId);
     }
 
+    [Fact]
+    public void ShowWhitespace_PersistsAndRaisesEvent()
+    {
+        var service = new UiSettingsService(_storagePath);
+        Assert.False(service.ShowWhitespace);
+
+        bool? lastValue = null;
+        service.ShowWhitespaceChanged += (_, value) => lastValue = value;
+
+        Assert.True(service.SetShowWhitespace(true));
+        Assert.True(lastValue);
+
+        var reloaded = new UiSettingsService(_storagePath);
+        Assert.True(reloaded.ShowWhitespace);
+
+        Assert.False(reloaded.SetShowWhitespace(false));
+        Assert.False(new UiSettingsService(_storagePath).ShowWhitespace);
+    }
+
+    [Fact]
+    public void InsertSpaces_PersistsAndRaisesEvent()
+    {
+        var service = new UiSettingsService(_storagePath);
+        Assert.True(service.InsertSpaces);
+
+        bool? lastValue = null;
+        service.InsertSpacesChanged += (_, value) => lastValue = value;
+
+        Assert.False(service.SetInsertSpaces(false));
+        Assert.False(lastValue);
+
+        var reloaded = new UiSettingsService(_storagePath);
+        Assert.False(reloaded.InsertSpaces);
+
+        Assert.True(reloaded.SetInsertSpaces(true));
+        Assert.True(new UiSettingsService(_storagePath).InsertSpaces);
+    }
+
+    [Fact]
+    public void WordWrap_PersistsAndRaisesEvent()
+    {
+        var service = new UiSettingsService(_storagePath);
+        Assert.False(service.WordWrap);
+
+        bool? lastValue = null;
+        service.WordWrapChanged += (_, value) => lastValue = value;
+
+        Assert.True(service.SetWordWrap(true));
+        Assert.True(lastValue);
+
+        var reloaded = new UiSettingsService(_storagePath);
+        Assert.True(reloaded.WordWrap);
+
+        Assert.False(reloaded.SetWordWrap(false));
+        Assert.False(new UiSettingsService(_storagePath).WordWrap);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))

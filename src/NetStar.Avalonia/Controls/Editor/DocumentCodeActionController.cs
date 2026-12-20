@@ -39,9 +39,8 @@ public sealed class DocumentCodeActionController : IDisposable
             return;
         }
 
-        var provider = _registry.GetForDocument(req.Document);
-        var codeActionProvider = provider?.CodeActionProvider;
-        if (codeActionProvider is null)
+        var codeActionProviders = _registry.GetCodeActionProviders(req.Document);
+        if (codeActionProviders.Count == 0)
         {
             return;
         }
@@ -57,9 +56,35 @@ public sealed class DocumentCodeActionController : IDisposable
         {
             try
             {
-                var actions = await codeActionProvider
-                    .GetCodeActionsAsync(req.Document, expectedPosition, token)
-                    .ConfigureAwait(false);
+                var merged = new List<CodeActionItem>();
+                var seenTitles = new HashSet<string>(StringComparer.Ordinal);
+
+                foreach (var codeActionProvider in codeActionProviders)
+                {
+                    token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var actions = await codeActionProvider
+                            .GetCodeActionsAsync(req.Document, expectedPosition, token)
+                            .ConfigureAwait(false);
+
+                        foreach (var action in actions)
+                        {
+                            if (seenTitles.Add(action.Title))
+                            {
+                                merged.Add(action);
+                            }
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch
+                    {
+                        // Chyba jednoho pluginu nesmí zablokovat akce z ostatních pluginů.
+                    }
+                }
 
                 if (token.IsCancellationRequested || req.Document.Version != expectedVersion)
                 {
@@ -74,9 +99,9 @@ public sealed class DocumentCodeActionController : IDisposable
                         req.Document.Version == expectedVersion &&
                         _editor.CaretOffset == expectedPosition)
                     {
-                        if (actions.Count > 0)
+                        if (merged.Count > 0)
                         {
-                            _editor.SetCodeActions(actions);
+                            _editor.SetCodeActions(merged);
                         }
                         else
                         {

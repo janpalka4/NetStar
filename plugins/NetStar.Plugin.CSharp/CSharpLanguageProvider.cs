@@ -13,6 +13,7 @@ public sealed class CSharpLanguageProvider : ILanguageProvider
     public IDiagnosticProvider? DiagnosticProvider { get; }
     public ISignatureHelpProvider? SignatureHelpProvider { get; }
     public IHoverProvider? HoverProvider => null;
+    public IDocumentFormattingProvider? FormattingProvider { get; } = new CSharpDocumentFormatter();
     public IInlayHintProvider? InlayHintProvider { get; }
     public ICodeActionProvider? CodeActionProvider { get; }
     public ICallHierarchyProvider? CallHierarchyProvider { get; }

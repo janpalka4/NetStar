@@ -38,6 +38,7 @@
           <!-- Main Menu -->
           <Menu Grid.Column="1" Classes="shadcn" VerticalAlignment="Center">
             <MenuItem x:Name="MenuFile" Header="File">
+              <MenuItem x:Name="MenuFileNewProject" Header="New Project or Solution..." Click="OnNewProjectClicked" />
               <MenuItem x:Name="MenuFileOpenFolder" Header="Open Folder..." Click="OnOpenFolderClicked" />
               <MenuItem x:Name="MenuFileCloseFolder" Header="Close Folder" Click="OnCloseFolderClicked" />
               <Separator />
@@ -50,10 +51,13 @@
               <MenuItem x:Name="MenuEditCut" Header="Cut" IsEnabled="False" />
               <MenuItem x:Name="MenuEditCopy" Header="Copy" IsEnabled="False" />
               <MenuItem x:Name="MenuEditPaste" Header="Paste" IsEnabled="False" />
+              <Separator />
+              <MenuItem x:Name="MenuEditFormatDocument" Header="Format Document" InputGesture="Alt+Shift+F" Click="OnFormatDocumentClicked" />
             </MenuItem>
             <MenuItem x:Name="MenuView" Header="View">
               <MenuItem x:Name="MenuViewExplorer" Header="Solution Explorer" Click="OnToggleExplorerClicked" />
               <MenuItem x:Name="MenuViewOutput" Header="Output" Click="OnToggleOutputClicked" />
+              <MenuItem x:Name="MenuViewErrors" Header="Error List" Click="OnToggleErrorsClicked" />
               <MenuItem x:Name="MenuViewTerminal" Header="Terminal" InputGesture="Ctrl+OemTilde" Click="OnToggleTerminalClicked" />
               <MenuItem x:Name="MenuViewProperties" Header="Properties" Click="OnTogglePropertiesClicked" />
               <Separator />

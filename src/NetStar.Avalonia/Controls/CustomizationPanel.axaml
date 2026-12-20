@@ -122,6 +122,22 @@
               Padding="8,4"
               HorizontalAlignment="Right"
               Click="OnResetEditorFontClicked" />
+
+      <TextBlock x:Name="IndentationLabel" Classes="muted" Text="INDENTATION" FontSize="10.5" FontWeight="SemiBold" Margin="0,4,0,0" />
+      <ComboBox x:Name="IndentationComboBox"
+                Classes="shadcn"
+                HorizontalAlignment="Stretch"
+                SelectionChanged="OnIndentationSelectionChanged" />
+
+      <CheckBox x:Name="ShowWhitespaceCheckBox"
+                Content="Show indentation (tab: -, space: .)"
+                FontSize="12"
+                IsCheckedChanged="OnShowWhitespaceChanged" />
+
+      <CheckBox x:Name="WordWrapCheckBox"
+                Content="Word wrap"
+                FontSize="12"
+                IsCheckedChanged="OnWordWrapChanged" />
     </StackPanel>
 
   </StackPanel>

@@ -156,6 +156,27 @@ public partial class EditorHostControl : UserControl
         StatusMessage?.Invoke(this, Loc.Format("status.fileSaved", document.DisplayName));
     }
 
+    public async Task<int> SaveAllDirtyDocumentsAsync()
+    {
+        var dirtyDocs = _openDocuments
+            .Where(doc => doc.IsDirty && !string.IsNullOrWhiteSpace(doc.FilePath))
+            .ToList();
+
+        if (dirtyDocs.Count == 0)
+        {
+            return 0;
+        }
+
+        foreach (var doc in dirtyDocs)
+        {
+            await doc.SaveAsync();
+            DocumentSaved?.Invoke(this, doc);
+        }
+
+        RebuildTabs();
+        return dirtyDocs.Count;
+    }
+
     public void ActivateDocument(TextDocument? document)
     {
         _activeDocument = document;

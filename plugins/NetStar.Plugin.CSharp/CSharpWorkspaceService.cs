@@ -16,6 +16,9 @@ public sealed class CSharpWorkspaceService : IDisposable
     private readonly AdhocWorkspace _workspace = new();
     private readonly ProjectId _projectId;
     private readonly DocumentId _implicitUsingsDocumentId;
+    private DocumentId? _razorStubsDocumentId;
+    private string? _solutionRoot;
+    private IReadOnlyList<CompletionItem>? _cachedFrameworkComponents;
     private readonly IReadOnlyList<MetadataReference> _defaultReferences;
     private readonly HashSet<string> _defaultReferenceNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _additionalReferencePaths = new(StringComparer.OrdinalIgnoreCase);
@@ -31,6 +34,25 @@ public sealed class CSharpWorkspaceService : IDisposable
         global using System.Net.Http;
         global using System.Threading;
         global using System.Threading.Tasks;
+        """;
+
+    private const string WebImplicitUsingsSource = """
+        global using System;
+        global using System.Collections.Generic;
+        global using System.IO;
+        global using System.Linq;
+        global using System.Net.Http;
+        global using System.Net.Http.Json;
+        global using System.Threading;
+        global using System.Threading.Tasks;
+        global using Microsoft.AspNetCore.Builder;
+        global using Microsoft.AspNetCore.Hosting;
+        global using Microsoft.AspNetCore.Http;
+        global using Microsoft.AspNetCore.Routing;
+        global using Microsoft.Extensions.Configuration;
+        global using Microsoft.Extensions.DependencyInjection;
+        global using Microsoft.Extensions.Hosting;
+        global using Microsoft.Extensions.Logging;
         """;
 
     public CSharpWorkspaceService()
@@ -220,6 +242,7 @@ public sealed class CSharpWorkspaceService : IDisposable
             allRefs.AddRange(_defaultReferences);
 
             _additionalReferencePaths.Clear();
+            _cachedFrameworkComponents = null;
             foreach (var path in filtered)
             {
                 try
@@ -235,6 +258,308 @@ public sealed class CSharpWorkspaceService : IDisposable
 
             var updated = _workspace.CurrentSolution.WithProjectMetadataReferences(_projectId, allRefs);
             _workspace.TryApplyChanges(updated);
+        }
+    }
+
+    public void SyncProjectContext(string? solutionRoot)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            _solutionRoot = solutionRoot;
+            var useImplicitUsings = string.IsNullOrWhiteSpace(solutionRoot) ||
+                                    ProjectAssetsReferenceLoader.SolutionUsesImplicitUsings(solutionRoot);
+            var useWebUsings = useImplicitUsings &&
+                               !string.IsNullOrWhiteSpace(solutionRoot) &&
+                               ProjectAssetsReferenceLoader.SolutionUsesWebSdk(solutionRoot);
+
+            var usingsSource = !useImplicitUsings
+                ? string.Empty
+                : useWebUsings
+                    ? WebImplicitUsingsSource
+                    : ImplicitUsingsSource;
+            var usingsText = SourceText.From(usingsSource);
+            var updatedUsings = _workspace.CurrentSolution.WithDocumentText(_implicitUsingsDocumentId, usingsText);
+            _workspace.TryApplyChanges(updatedUsings);
+
+            // Synthesize partial class stubs for .razor components so Roslyn resolves
+            // namespaces and component types (e.g. BlazorApp.Components.App) in .cs files.
+            var stubsSource = string.IsNullOrWhiteSpace(solutionRoot)
+                ? string.Empty
+                : BuildRazorComponentStubs(solutionRoot);
+
+            if (string.IsNullOrWhiteSpace(stubsSource))
+            {
+                if (_razorStubsDocumentId is not null)
+                {
+                    _workspace.TryApplyChanges(_workspace.CurrentSolution.RemoveDocument(_razorStubsDocumentId));
+                    _razorStubsDocumentId = null;
+                }
+
+                return;
+            }
+
+            if (_razorStubsDocumentId is null)
+            {
+                _razorStubsDocumentId = DocumentId.CreateNewId(_projectId, debugName: "__NetStarRazorStubs.g.cs");
+                var stubInfo = DocumentInfo.Create(
+                    _razorStubsDocumentId,
+                    name: "__NetStarRazorStubs.g.cs",
+                    loader: TextLoader.From(TextAndVersion.Create(
+                        SourceText.From(stubsSource),
+                        VersionStamp.Create())));
+                _workspace.TryApplyChanges(_workspace.CurrentSolution.AddDocument(stubInfo));
+            }
+            else
+            {
+                _workspace.TryApplyChanges(_workspace.CurrentSolution.WithDocumentText(
+                    _razorStubsDocumentId,
+                    SourceText.From(stubsSource)));
+            }
+        }
+    }
+
+    public async Task<IReadOnlyList<CompletionItem>> GetRazorComponentsAsync(CancellationToken cancellationToken = default)
+    {
+        var results = new List<CompletionItem>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        string? root;
+        IReadOnlyList<CompletionItem>? cachedFramework;
+        Project? project;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return [];
+            }
+
+            root = _solutionRoot;
+            cachedFramework = _cachedFrameworkComponents;
+            project = _workspace.CurrentSolution.GetProject(_projectId);
+        }
+
+        // 1. Project .razor components
+        if (!string.IsNullOrWhiteSpace(root) && Directory.Exists(root))
+        {
+            foreach (var csproj in ProjectAssetsReferenceLoader.EnumerateProjectFiles(root))
+            {
+                var projectDir = Path.GetDirectoryName(csproj);
+                if (string.IsNullOrWhiteSpace(projectDir) || !Directory.Exists(projectDir))
+                {
+                    continue;
+                }
+
+                var rootNs = ReadRootNamespace(csproj) ?? Path.GetFileNameWithoutExtension(csproj);
+                foreach (var razorFile in Directory.EnumerateFiles(projectDir, "*.razor", SearchOption.AllDirectories))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var rel = Path.GetRelativePath(projectDir, razorFile);
+                    if (rel.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                        rel.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var name = Path.GetFileNameWithoutExtension(razorFile);
+                    if (string.IsNullOrWhiteSpace(name) ||
+                        name.StartsWith('_') ||
+                        !char.IsLetter(name[0]) ||
+                        !seen.Add(name))
+                    {
+                        continue;
+                    }
+
+                    var relDir = Path.GetDirectoryName(rel);
+                    var ns = string.IsNullOrWhiteSpace(relDir)
+                        ? rootNs
+                        : $"{rootNs}.{relDir.Replace(Path.DirectorySeparatorChar, '.').Replace(Path.AltDirectorySeparatorChar, '.')}";
+
+                    results.Add(new CompletionItem(name, name, $"Project component ({ns})", ns));
+                }
+            }
+        }
+
+        // 2. Framework & NuGet library components implementing IComponent
+        if (cachedFramework is null && project is not null)
+        {
+            var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
+            var discovered = DiscoverReferencedComponents(compilation, cancellationToken);
+            lock (_gate)
+            {
+                if (!_disposed)
+                {
+                    _cachedFrameworkComponents = discovered;
+                }
+            }
+
+            cachedFramework = discovered;
+        }
+
+        if (cachedFramework is not null)
+        {
+            foreach (var item in cachedFramework)
+            {
+                if (seen.Add(item.Label))
+                {
+                    results.Add(item);
+                }
+            }
+        }
+
+        return results;
+    }
+
+    private static IReadOnlyList<CompletionItem> DiscoverReferencedComponents(
+        Compilation? compilation,
+        CancellationToken cancellationToken)
+    {
+        if (compilation is null)
+        {
+            return [];
+        }
+
+        var iComponent = compilation.GetTypeByMetadataName("Microsoft.AspNetCore.Components.IComponent");
+        if (iComponent is null)
+        {
+            return [];
+        }
+
+        var items = new List<CompletionItem>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var asm in compilation.SourceModule.ReferencedAssemblySymbols)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var asmName = asm.Name;
+            // Fast skip for core BCL assemblies that cannot contain Razor components.
+            if (asmName.StartsWith("System.", StringComparison.OrdinalIgnoreCase) ||
+                asmName.Equals("mscorlib", StringComparison.OrdinalIgnoreCase) ||
+                asmName.Equals("netstandard", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            CollectComponentsFromNamespace(asm.GlobalNamespace, iComponent, asmName, items, seen, cancellationToken);
+        }
+
+        return items;
+    }
+
+    private static void CollectComponentsFromNamespace(
+        INamespaceSymbol ns,
+        INamedTypeSymbol iComponent,
+        string asmName,
+        List<CompletionItem> items,
+        HashSet<string> seen,
+        CancellationToken cancellationToken)
+    {
+        foreach (var type in ns.GetTypeMembers())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (type.DeclaredAccessibility == Accessibility.Public &&
+                type.TypeKind == TypeKind.Class &&
+                !type.IsAbstract &&
+                type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, iComponent)))
+            {
+                var name = type.Name;
+                if (seen.Add(name))
+                {
+                    var nsName = type.ContainingNamespace.IsGlobalNamespace
+                        ? null
+                        : type.ContainingNamespace.ToDisplayString();
+                    items.Add(new CompletionItem(name, name, $"Component ({asmName})", nsName));
+                }
+            }
+        }
+
+        foreach (var childNs in ns.GetNamespaceMembers())
+        {
+            CollectComponentsFromNamespace(childNs, iComponent, asmName, items, seen, cancellationToken);
+        }
+    }
+
+    private static string BuildRazorComponentStubs(string solutionRoot)
+    {
+        var sb = new System.Text.StringBuilder();
+        var seenTypes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var csproj in ProjectAssetsReferenceLoader.EnumerateProjectFiles(solutionRoot))
+        {
+            var projectDir = Path.GetDirectoryName(csproj);
+            if (string.IsNullOrWhiteSpace(projectDir) || !Directory.Exists(projectDir))
+            {
+                continue;
+            }
+
+            var rootNamespace = ReadRootNamespace(csproj) ?? Path.GetFileNameWithoutExtension(csproj);
+            if (string.IsNullOrWhiteSpace(rootNamespace))
+            {
+                continue;
+            }
+
+            foreach (var razorFile in Directory.EnumerateFiles(projectDir, "*.razor", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(projectDir, razorFile);
+                if (rel.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                    rel.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var fileName = Path.GetFileNameWithoutExtension(razorFile);
+                if (string.IsNullOrWhiteSpace(fileName) ||
+                    fileName.StartsWith('_') ||
+                    !char.IsLetter(fileName[0]) ||
+                    fileName.Any(c => !char.IsLetterOrDigit(c) && c != '_'))
+                {
+                    continue;
+                }
+
+                var relDir = Path.GetDirectoryName(rel);
+                var ns = string.IsNullOrWhiteSpace(relDir)
+                    ? rootNamespace
+                    : $"{rootNamespace}.{relDir.Replace(Path.DirectorySeparatorChar, '.').Replace(Path.AltDirectorySeparatorChar, '.')}";
+
+                if (!seenTypes.Add($"{ns}.{fileName}"))
+                {
+                    continue;
+                }
+
+                sb.AppendLine($"namespace {ns}");
+                sb.AppendLine("{");
+                sb.AppendLine($"    public partial class {fileName} : global::Microsoft.AspNetCore.Components.ComponentBase {{ }}");
+                sb.AppendLine("}");
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static string? ReadRootNamespace(string csprojPath)
+    {
+        try
+        {
+            var text = File.ReadAllText(csprojPath);
+            var start = text.IndexOf("<RootNamespace>", StringComparison.OrdinalIgnoreCase);
+            if (start < 0)
+            {
+                return null;
+            }
+
+            start += "<RootNamespace>".Length;
+            var end = text.IndexOf("</RootNamespace>", start, StringComparison.OrdinalIgnoreCase);
+            if (end <= start)
+            {
+                return null;
+            }
+
+            var val = text[start..end].Trim();
+            return string.IsNullOrWhiteSpace(val) ? null : val;
+        }
+        catch
+        {
+            return null;
         }
     }
 

@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -22,6 +24,7 @@ public partial class SolutionExplorerControl : UserControl
     private string? _rootPath;
     private CancellationTokenSource? _loadCts;
     private IDisposable? _watcher;
+    private (string Path, bool IsCut)? _clipboardEntry;
 
     public event EventHandler<ExplorerNode>? FileOpened;
 
@@ -364,6 +367,305 @@ public partial class SolutionExplorerControl : UserControl
         {
             OpenSelectedIfFile();
             e.Handled = true;
+        }
+        else if (e.Key == Key.F2 && ExplorerTree.SelectedItem is ExplorerNodeViewModel vm && !vm.IsPlaceholder && !IsWorkspaceRoot(vm))
+        {
+            _ = RenameNodeAsync(vm);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete && ExplorerTree.SelectedItem is ExplorerNodeViewModel delVm && !delVm.IsPlaceholder && !IsWorkspaceRoot(delVm))
+        {
+            _ = DeleteNodeAsync(delVm);
+            e.Handled = true;
+        }
+    }
+
+    private void OnTreePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(ExplorerTree).Properties.IsRightButtonPressed)
+        {
+            return;
+        }
+
+        if (e.Source is not Visual source)
+        {
+            return;
+        }
+
+        var item = source.FindAncestorOfType<TreeViewItem>(includeSelf: true);
+        if (item?.DataContext is not ExplorerNodeViewModel vm || vm.IsPlaceholder)
+        {
+            return;
+        }
+
+        ExplorerTree.SelectedItem = vm;
+        var menu = BuildContextMenu(vm);
+        item.ContextMenu = menu;
+        menu.Open(item);
+        e.Handled = true;
+    }
+
+    private ContextMenu BuildContextMenu(ExplorerNodeViewModel vm)
+    {
+        var menu = new ContextMenu();
+        var isRoot = IsWorkspaceRoot(vm);
+
+        if (vm.IsDirectory)
+        {
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.newFile"), () => _ = CreateEntryAsync(vm, isDirectory: false)));
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.newFolder"), () => _ = CreateEntryAsync(vm, isDirectory: true)));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.cut"), () => _clipboardEntry = (vm.FullPath, true), isEnabled: !isRoot));
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.copy"), () => _clipboardEntry = (vm.FullPath, false), isEnabled: !isRoot));
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.paste"), () => _ = PasteIntoAsync(vm), isEnabled: _clipboardEntry is not null));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.rename"), () => _ = RenameNodeAsync(vm), isEnabled: !isRoot));
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.delete"), () => _ = DeleteNodeAsync(vm), isEnabled: !isRoot));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.copyPath"), () => _ = CopyToClipboardAsync(vm.FullPath)));
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.copyRelativePath"), () => _ = CopyToClipboardAsync(GetRelativePath(vm.FullPath))));
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.reveal"), () => RevealInFileManager(vm.FullPath)));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.refresh"), () => _ = RefreshNodeChildrenAsync(vm, _loadCts?.Token ?? CancellationToken.None)));
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.properties"), () => _ = ShowPropertiesAsync(vm)));
+        }
+        else
+        {
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.open"), () => FileOpened?.Invoke(this, vm.Model)));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.cut"), () => _clipboardEntry = (vm.FullPath, true)));
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.copy"), () => _clipboardEntry = (vm.FullPath, false)));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.rename"), () => _ = RenameNodeAsync(vm)));
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.delete"), () => _ = DeleteNodeAsync(vm)));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.copyPath"), () => _ = CopyToClipboardAsync(vm.FullPath)));
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.copyRelativePath"), () => _ = CopyToClipboardAsync(GetRelativePath(vm.FullPath))));
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.reveal"), () => RevealInFileManager(Path.GetDirectoryName(vm.FullPath) ?? vm.FullPath)));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.properties"), () => _ = ShowPropertiesAsync(vm)));
+        }
+
+        return menu;
+    }
+
+    private static MenuItem CreateMenuItem(string header, Action action, bool isEnabled = true)
+    {
+        var item = new MenuItem { Header = header, IsEnabled = isEnabled };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private bool IsWorkspaceRoot(ExplorerNodeViewModel vm)
+    {
+        if (string.IsNullOrWhiteSpace(_rootPath))
+        {
+            return false;
+        }
+
+        return string.Equals(
+            Path.GetFullPath(vm.FullPath),
+            Path.GetFullPath(_rootPath),
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    private Window? GetOwnerWindow() => TopLevel.GetTopLevel(this) as Window;
+
+    private string GetRelativePath(string fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(_rootPath))
+        {
+            return fullPath;
+        }
+
+        try
+        {
+            return Path.GetRelativePath(_rootPath, fullPath);
+        }
+        catch
+        {
+            return fullPath;
+        }
+    }
+
+    private async Task CopyToClipboardAsync(string text)
+    {
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is not null)
+        {
+            await clipboard.SetTextAsync(text);
+        }
+    }
+
+    private static void RevealInFileManager(string directoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
+        {
+            return;
+        }
+
+        try
+        {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", directoryPath) { UseShellExecute = true });
+            }
+            else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+            {
+                Process.Start(new ProcessStartInfo("open", directoryPath) { UseShellExecute = false });
+            }
+            else
+            {
+                Process.Start(new ProcessStartInfo("xdg-open", directoryPath) { UseShellExecute = false });
+            }
+        }
+        catch
+        {
+            // Ignore OS opener failures.
+        }
+    }
+
+    private async Task CreateEntryAsync(ExplorerNodeViewModel parentDir, bool isDirectory)
+    {
+        var owner = GetOwnerWindow();
+        var title = Loc.Get(isDirectory ? "explorer.ctx.newFolder" : "explorer.ctx.newFile");
+        var label = Loc.Get(isDirectory ? "explorer.prompt.newFolderName" : "explorer.prompt.newFileName");
+        var name = await ExplorerDialogs.ShowTextInputAsync(owner, title, label, string.Empty, Loc.Get("welcome.createButton"));
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        try
+        {
+            var createdPath = isDirectory
+                ? FileSystemOperations.CreateDirectory(parentDir.FullPath, name)
+                : FileSystemOperations.CreateFile(parentDir.FullPath, name);
+
+            parentDir.IsExpanded = true;
+            await RefreshNodeChildrenAsync(parentDir, _loadCts?.Token ?? CancellationToken.None);
+
+            if (!isDirectory)
+            {
+                var fileNode = new ExplorerNode(
+                    Id: createdPath,
+                    Name: Path.GetFileName(createdPath),
+                    FullPath: createdPath,
+                    IsDirectory: false,
+                    IconKey: FileSystemExplorerProvider.ResolveFileIconKey(Path.GetFileName(createdPath)),
+                    HasChildren: false);
+                FileOpened?.Invoke(this, fileNode);
+            }
+        }
+        catch (Exception ex)
+        {
+            await ExplorerDialogs.ShowErrorAsync(owner, ex.Message);
+        }
+    }
+
+    private async Task RenameNodeAsync(ExplorerNodeViewModel vm)
+    {
+        var owner = GetOwnerWindow();
+        var newName = await ExplorerDialogs.ShowTextInputAsync(
+            owner,
+            Loc.Get("explorer.ctx.rename"),
+            Loc.Get("explorer.prompt.rename"),
+            vm.Name,
+            Loc.Get("explorer.ctx.rename"));
+
+        if (string.IsNullOrWhiteSpace(newName) || string.Equals(newName, vm.Name, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            FileSystemOperations.Rename(vm.FullPath, newName);
+            var parentDir = Path.GetDirectoryName(vm.FullPath);
+            if (!string.IsNullOrWhiteSpace(parentDir) && FindNodeByPath(_roots, parentDir) is { } parentNode)
+            {
+                await RefreshNodeChildrenAsync(parentNode, _loadCts?.Token ?? CancellationToken.None);
+            }
+            else
+            {
+                await ReloadAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            await ExplorerDialogs.ShowErrorAsync(owner, ex.Message);
+        }
+    }
+
+    private async Task DeleteNodeAsync(ExplorerNodeViewModel vm)
+    {
+        var owner = GetOwnerWindow();
+        var confirmed = await ExplorerDialogs.ShowConfirmDeleteAsync(owner, vm.Name, vm.IsDirectory);
+        if (!confirmed)
+        {
+            return;
+        }
+
+        try
+        {
+            FileSystemOperations.Delete(vm.FullPath);
+            var parentDir = Path.GetDirectoryName(vm.FullPath);
+            if (!string.IsNullOrWhiteSpace(parentDir) && FindNodeByPath(_roots, parentDir) is { } parentNode)
+            {
+                await RefreshNodeChildrenAsync(parentNode, _loadCts?.Token ?? CancellationToken.None);
+            }
+            else
+            {
+                await ReloadAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            await ExplorerDialogs.ShowErrorAsync(owner, ex.Message);
+        }
+    }
+
+    private async Task PasteIntoAsync(ExplorerNodeViewModel targetDir)
+    {
+        if (_clipboardEntry is not { } clip)
+        {
+            return;
+        }
+
+        var owner = GetOwnerWindow();
+        try
+        {
+            FileSystemOperations.CopyOrMove(clip.Path, targetDir.FullPath, clip.IsCut);
+            if (clip.IsCut)
+            {
+                var sourceParent = Path.GetDirectoryName(clip.Path);
+                _clipboardEntry = null;
+                if (!string.IsNullOrWhiteSpace(sourceParent) && FindNodeByPath(_roots, sourceParent) is { } sourceParentNode)
+                {
+                    await RefreshNodeChildrenAsync(sourceParentNode, _loadCts?.Token ?? CancellationToken.None);
+                }
+            }
+
+            targetDir.IsExpanded = true;
+            await RefreshNodeChildrenAsync(targetDir, _loadCts?.Token ?? CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            await ExplorerDialogs.ShowErrorAsync(owner, ex.Message);
+        }
+    }
+
+    private async Task ShowPropertiesAsync(ExplorerNodeViewModel vm)
+    {
+        var owner = GetOwnerWindow();
+        try
+        {
+            var props = await Task.Run(() => FileSystemOperations.GetProperties(vm.FullPath));
+            await ExplorerDialogs.ShowPropertiesAsync(owner, props);
+        }
+        catch (Exception ex)
+        {
+            await ExplorerDialogs.ShowErrorAsync(owner, ex.Message);
         }
     }
 

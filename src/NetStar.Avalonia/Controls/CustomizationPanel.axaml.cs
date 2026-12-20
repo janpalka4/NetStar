@@ -43,6 +43,9 @@ public partial class CustomizationPanel : UserControl
         {
             _uiSettings.UiScaleChanged -= OnUiScaleChanged;
             _uiSettings.EditorFontChanged -= OnEditorFontChanged;
+            _uiSettings.ShowWhitespaceChanged -= OnShowWhitespaceSettingChanged;
+            _uiSettings.InsertSpacesChanged -= OnInsertSpacesSettingChanged;
+            _uiSettings.WordWrapChanged -= OnWordWrapSettingChanged;
         }
 
         _themeService = themeService;
@@ -50,12 +53,18 @@ public partial class CustomizationPanel : UserControl
         _themeService.ThemeChanged += OnThemeChanged;
         _uiSettings.UiScaleChanged += OnUiScaleChanged;
         _uiSettings.EditorFontChanged += OnEditorFontChanged;
+        _uiSettings.ShowWhitespaceChanged += OnShowWhitespaceSettingChanged;
+        _uiSettings.InsertSpacesChanged += OnInsertSpacesSettingChanged;
+        _uiSettings.WordWrapChanged += OnWordWrapSettingChanged;
         Loc.LanguageChanged += OnLanguageChanged;
 
         SyncLanguages();
         SyncThemes();
         SyncScale(uiSettings.UiScale);
         SyncEditorFont(uiSettings.EditorFont);
+        SyncIndentation(uiSettings.InsertSpaces);
+        SyncShowWhitespace(uiSettings.ShowWhitespace);
+        SyncWordWrap(uiSettings.WordWrap);
         ApplyLocalization();
     }
 
@@ -90,6 +99,10 @@ public partial class CustomizationPanel : UserControl
         EditorFontLabel.Text = Loc.Get("customization.editorFont");
         EditorFontSizeLabel.Text = Loc.Get("customization.editorFontSize");
         EditorFontResetButton.Content = Loc.Get("customization.editorFontReset");
+        IndentationLabel.Text = Loc.Get("customization.indentation");
+        ShowWhitespaceCheckBox.Content = Loc.Get("customization.showWhitespace");
+        WordWrapCheckBox.Content = Loc.Get("customization.wordWrap");
+        SyncIndentation(_uiSettings?.InsertSpaces ?? UiSettingsService.DefaultInsertSpaces);
     }
 
     private void SyncThemes()
@@ -257,6 +270,93 @@ public partial class CustomizationPanel : UserControl
     private void OnResetEditorFontClicked(object? sender, RoutedEventArgs e) =>
         _uiSettings?.ResetEditorFont();
 
+    private void SyncShowWhitespace(bool showWhitespace)
+    {
+        _suppressEvents = true;
+        try
+        {
+            ShowWhitespaceCheckBox.IsChecked = showWhitespace;
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+    }
+
+    private void SyncIndentation(bool insertSpaces)
+    {
+        _suppressEvents = true;
+        try
+        {
+            var items = new List<IndentOption>
+            {
+                new(true, Loc.Get("customization.indentSpaces")),
+                new(false, Loc.Get("customization.indentTabs"))
+            };
+            IndentationComboBox.ItemsSource = items;
+            IndentationComboBox.SelectedItem = items.First(i => i.InsertSpaces == insertSpaces);
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+    }
+
+    private void OnIndentationSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressEvents || _uiSettings is null)
+        {
+            return;
+        }
+
+        if (IndentationComboBox.SelectedItem is IndentOption option)
+        {
+            _uiSettings.SetInsertSpaces(option.InsertSpaces);
+        }
+    }
+
+    private void OnInsertSpacesSettingChanged(object? sender, bool insertSpaces) =>
+        Dispatcher.UIThread.Post(() => SyncIndentation(insertSpaces));
+
+    private void OnShowWhitespaceChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressEvents || _uiSettings is null)
+        {
+            return;
+        }
+
+        _uiSettings.SetShowWhitespace(ShowWhitespaceCheckBox.IsChecked == true);
+    }
+
+    private void OnShowWhitespaceSettingChanged(object? sender, bool showWhitespace) =>
+        Dispatcher.UIThread.Post(() => SyncShowWhitespace(showWhitespace));
+
+    private void SyncWordWrap(bool wordWrap)
+    {
+        _suppressEvents = true;
+        try
+        {
+            WordWrapCheckBox.IsChecked = wordWrap;
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+    }
+
+    private void OnWordWrapChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressEvents || _uiSettings is null)
+        {
+            return;
+        }
+
+        _uiSettings.SetWordWrap(WordWrapCheckBox.IsChecked == true);
+    }
+
+    private void OnWordWrapSettingChanged(object? sender, bool wordWrap) =>
+        Dispatcher.UIThread.Post(() => SyncWordWrap(wordWrap));
+
     private void OnDecreaseClicked(object? sender, RoutedEventArgs e) =>
         _uiSettings?.DecreaseScale();
 
@@ -287,9 +387,17 @@ public partial class CustomizationPanel : UserControl
         {
             _uiSettings.UiScaleChanged -= OnUiScaleChanged;
             _uiSettings.EditorFontChanged -= OnEditorFontChanged;
+            _uiSettings.ShowWhitespaceChanged -= OnShowWhitespaceSettingChanged;
+            _uiSettings.InsertSpacesChanged -= OnInsertSpacesSettingChanged;
+            _uiSettings.WordWrapChanged -= OnWordWrapSettingChanged;
         }
 
         Loc.LanguageChanged -= OnLanguageChanged;
+    }
+
+    private sealed record IndentOption(bool InsertSpaces, string Name)
+    {
+        public override string ToString() => Name;
     }
 
     private sealed record ThemeOption(string Id, string Name)

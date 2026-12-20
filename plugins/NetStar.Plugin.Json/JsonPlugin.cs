@@ -27,6 +27,7 @@ public sealed class JsonLanguageProvider : ILanguageProvider
     public ICompletionProvider? CompletionProvider => null;
     public IDiagnosticProvider? DiagnosticProvider => null;
     public ISignatureHelpProvider? SignatureHelpProvider => null;
+    public IDocumentFormattingProvider? FormattingProvider { get; } = new JsonDocumentFormatter();
 }
 
 public sealed class JsonSyntaxHighlighter : ISyntaxHighlightProvider

@@ -53,3 +53,14 @@ Theme JSON files can customize both **icon colors** (`tokens` section) and **vec
 ```
 
 Missing or empty entries automatically fall back to the base theme (`dark` / `light`).
+
+## Context Menu and File Operations
+
+Right-clicking any item in `SolutionExplorerControl` selects the node under the pointer and opens a context menu tailored to directories or files:
+
+- **Directories**: `New File...`, `New Folder...`, `Cut`, `Copy`, `Paste`, `Rename...`, `Delete`, `Copy Path`, `Copy Relative Path`, `Reveal in File Manager`, `Refresh`, `Properties...`
+  - `Cut`, `Copy`, `Rename...`, and `Delete` are disabled for the currently open workspace root directory.
+- **Files**: `Open`, `Cut`, `Copy`, `Rename...`, `Delete`, `Copy Path`, `Copy Relative Path`, `Reveal in File Manager`, `Properties...`
+- **Keyboard shortcuts**: `Enter` opens the selected file, `F2` renames the selected item, and `Delete` prompts to delete it.
+
+All file mutations and metadata queries are encapsulated in `NetStar.Core.Explorer.FileSystemOperations` (`CreateFile`, `CreateDirectory`, `Rename`, `Delete`, `CopyOrMove`, `GetProperties`, `FormatSize`). Dialog prompts are rendered in `ExplorerDialogs` using semantic `{DynamicResource Theme.*}` tokens.

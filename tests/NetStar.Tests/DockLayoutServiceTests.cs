@@ -62,13 +62,13 @@ public sealed class DockLayoutServiceTests : IDisposable
         var service = new DockLayoutService(_storagePath);
 
         Assert.True(service.SetPanelVisible(DockLayoutService.OutputPanelId, false));
-        Assert.Empty(service.GetPanelsInZone(DockZone.Bottom));
+        Assert.DoesNotContain(service.GetPanelsInZone(DockZone.Bottom), p => p.Id == DockLayoutService.OutputPanelId);
 
         var reloaded = new DockLayoutService(_storagePath);
         Assert.False(reloaded.GetPanel(DockLayoutService.OutputPanelId)?.IsVisible);
 
         Assert.True(reloaded.SetPanelVisible(DockLayoutService.OutputPanelId, true));
-        Assert.Single(reloaded.GetPanelsInZone(DockZone.Bottom));
+        Assert.Contains(reloaded.GetPanelsInZone(DockZone.Bottom), p => p.Id == DockLayoutService.OutputPanelId);
     }
 
     [Fact]

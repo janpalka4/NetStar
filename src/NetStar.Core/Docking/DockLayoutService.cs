@@ -33,6 +33,7 @@ public sealed class DockLayoutService
     public const string ExplorerPanelId = "explorer";
     public const string WorkspacePanelId = "workspace";
     public const string OutputPanelId = "output";
+    public const string ErrorListPanelId = "errors";
     public const string TerminalPanelId = "terminal";
     public const string PropertiesPanelId = "properties";
     public const string DebugCallStackPanelId = "debug.callStack";
@@ -537,6 +538,7 @@ public sealed class DockLayoutService
         EnsurePanel(ExplorerPanelId, "Solution Explorer", DockZone.Left, defaultVisible: true);
         EnsurePanel(WorkspacePanelId, "Editor", DockZone.Center, defaultVisible: true);
         EnsurePanel(OutputPanelId, "Output", DockZone.Bottom, defaultVisible: true);
+        EnsurePanel(ErrorListPanelId, "Error List", DockZone.Bottom, defaultVisible: true);
         EnsurePanel(TerminalPanelId, "Terminal", DockZone.Bottom, defaultVisible: false);
         EnsurePanel(PropertiesPanelId, "Properties", DockZone.Right, defaultVisible: false);
     }
@@ -572,7 +574,7 @@ public sealed class DockLayoutService
                     Second = new DockLeafNode
                     {
                         Id = "leaf-bottom",
-                        PanelIds = [OutputPanelId, TerminalPanelId],
+                        PanelIds = [OutputPanelId, ErrorListPanelId, TerminalPanelId],
                         ActivePanelId = OutputPanelId
                     }
                 },

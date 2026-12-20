@@ -75,9 +75,11 @@ public sealed class CSharpPlugin : IPlugin
             diagnosticProvider,
             callHierarchyProvider);
         context.RegisterLanguageProvider(provider);
+        context.RegisterLanguageProvider(new RazorLanguageProvider(syntaxHighlighter, completionProvider, _workspaceService, semanticHighlighter, diagnosticProvider, codeActionProvider));
         context.RegisterLaunchProvider(new DotNetLaunchProvider());
         context.RegisterDebugAdapterProvider(new NetCoreDbgAdapterProvider());
         context.RegisterCallHierarchyProvider(callHierarchyProvider);
+        context.RegisterProjectTemplateProvider(new DotNetProjectTemplateProvider());
     }
 
     private void OnWorkspaceOpened(object? sender, string rootPath)

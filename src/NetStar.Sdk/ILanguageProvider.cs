@@ -33,6 +33,7 @@ public interface ILanguageProvider
     IDiagnosticProvider? DiagnosticProvider { get; }
     ISignatureHelpProvider? SignatureHelpProvider { get; }
     IHoverProvider? HoverProvider => null;
+    IDocumentFormattingProvider? FormattingProvider => null;
     IInlayHintProvider? InlayHintProvider => null;
     ICodeActionProvider? CodeActionProvider => null;
     IDocumentPreviewProvider? PreviewProvider => null;
@@ -139,6 +140,16 @@ public sealed record SignatureHelpResult(
     int ActiveParameter = 0,
     IReadOnlyList<string>? Overloads = null,
     int ActiveOverloadIndex = 0);
+
+public sealed record FormattingOptions(int TabSize = 4, bool InsertSpaces = true);
+
+public interface IDocumentFormattingProvider
+{
+    Task<string?> FormatDocumentAsync(
+        IDocument document,
+        FormattingOptions options,
+        CancellationToken cancellationToken = default);
+}
 
 public interface IHoverProvider
 {

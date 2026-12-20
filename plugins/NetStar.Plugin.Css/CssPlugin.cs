@@ -27,6 +27,7 @@ public sealed class CssLanguageProvider : ILanguageProvider
     public ICompletionProvider? CompletionProvider => null;
     public IDiagnosticProvider? DiagnosticProvider => null;
     public ISignatureHelpProvider? SignatureHelpProvider => null;
+    public IDocumentFormattingProvider? FormattingProvider { get; } = new CssDocumentFormatter();
 }
 
 public sealed class CssSyntaxHighlighter : ISyntaxHighlightProvider

@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private readonly CacheService? _cacheService;
     private readonly LaunchService? _launchService;
     private readonly DebugService? _debugService;
+    private readonly ProjectTemplateService? _templateService;
     private readonly IReadOnlyList<ICallHierarchyProvider> _callHierarchyProviders = [];
     private bool _suppressProfileSelection;
     private readonly SolutionExplorerControl _explorerControl = new();
@@ -48,8 +49,10 @@ public partial class MainWindow : Window
     private readonly DebugModulesPanel _modulesPanel = new();
     private readonly StackTraceExplorerPanel _stackTracePanel = new();
     private readonly CallHierarchyPanel _callHierarchyPanel = new();
+    private readonly ErrorListPanel _errorListPanel = new();
     private readonly Dictionary<string, TextDocument> _dockedDocuments = new(StringComparer.OrdinalIgnoreCase);
-    private readonly StackPanel _outputLogPanel = new() { Spacing = 4 };
+    private readonly StackPanel _outputLogPanel = new() { Spacing = 4, Margin = new Thickness(0, 0, 0, 12) };
+    private ScrollViewer? _outputScrollViewer;
     private readonly TextBlock _emptyEditorText = new()
     {
         FontSize = 13,
@@ -80,7 +83,8 @@ public partial class MainWindow : Window
         CacheService? cacheService = null,
         LaunchService? launchService = null,
         DebugService? debugService = null,
-        IReadOnlyList<ICallHierarchyProvider>? callHierarchyProviders = null) : this()
+        IReadOnlyList<ICallHierarchyProvider>? callHierarchyProviders = null,
+        ProjectTemplateService? templateService = null) : this()
     {
         _themeService = themeService;
         _uiSettings = uiSettings;
@@ -92,6 +96,7 @@ public partial class MainWindow : Window
         _cacheService = cacheService;
         _launchService = launchService;
         _debugService = debugService;
+        _templateService = templateService;
         _callHierarchyProviders = callHierarchyProviders ?? [];
 
         if (_debugService is not null)
@@ -111,6 +116,7 @@ public partial class MainWindow : Window
         _breakpointsPanel.NavigateRequested += OnNavigateRequested;
         _stackTracePanel.NavigateRequested += OnNavigateRequested;
         _callHierarchyPanel.NavigateRequested += OnNavigateRequested;
+        _errorListPanel.NavigateRequested += OnNavigateRequested;
 
         if (_launchService is not null)
         {
@@ -161,6 +167,7 @@ public partial class MainWindow : Window
 
         var workspaceEmptyState = BuildWorkspacePanel();
         _editorHost.Initialize(themeService, uiSettings, workspaceEmptyState, _languageProviders, _debugService);
+        _editorHost.Editor.DiagnosticsChanged += (_, args) => _errorListPanel.UpdateDocumentDiagnostics(args.Document, args.Diagnostics);
         _editorHost.ActivateDocument(null);
         _editorHost.CaretPositionChanged += (_, pos) =>
         {
@@ -192,6 +199,7 @@ public partial class MainWindow : Window
         DockHost.RegisterPanel(DockLayoutService.ExplorerPanelId, _explorerControl);
         DockHost.RegisterPanel(DockLayoutService.WorkspacePanelId, _editorHost);
         DockHost.RegisterPanel(DockLayoutService.OutputPanelId, outputPanel);
+        DockHost.RegisterPanel(DockLayoutService.ErrorListPanelId, _errorListPanel);
         DockHost.RegisterPanel(DockLayoutService.TerminalPanelId, _terminalControl);
         DockHost.RegisterPanel(DockLayoutService.PropertiesPanelId, propertiesPanel);
         DockHost.RegisterPanel(DockLayoutService.DebugCallStackPanelId, _callStackPanel);
@@ -305,11 +313,12 @@ public partial class MainWindow : Window
 
     private Control BuildOutputPanel()
     {
-        return new ScrollViewer
+        _outputScrollViewer = new ScrollViewer
         {
-            Padding = new Thickness(12, 8),
+            Padding = new Thickness(12, 8, 12, 12),
             Content = _outputLogPanel
         };
+        return _outputScrollViewer;
     }
 
     private Control BuildPropertiesPanel(IReadOnlyList<LoadedPlugin> loadedPlugins)
@@ -365,6 +374,32 @@ public partial class MainWindow : Window
         }
 
         _outputLogPanel.Children.Add(block);
+        Dispatcher.UIThread.Post(() => _outputScrollViewer?.ScrollToEnd(), DispatcherPriority.Loaded);
+    }
+
+    private async void OnNewProjectClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_templateService is null || _recentService is null)
+        {
+            return;
+        }
+
+        var wizard = new NewProjectWizardWindow(_templateService, _recentService, _uiSettings);
+        await wizard.ShowDialog(this);
+        if (wizard.CreatedResult is null || string.IsNullOrWhiteSpace(wizard.CreatedResult.TargetPath))
+        {
+            return;
+        }
+
+        var targetPath = wizard.CreatedResult.TargetPath;
+        _workspaceStateKey = "create";
+        _currentTargetPath = targetPath;
+        _currentTemplateName = wizard.CreatedResult.TemplateName;
+        ApplyWorkspaceStateText();
+        StatusBarText.Text = Loc.Format("status.created", targetPath);
+        AppendOutput(Loc.Format("status.created", $"{wizard.CreatedResult.TemplateName}: {targetPath}"));
+        await _explorerControl.LoadRootAsync(targetPath);
+        ActivateWorkspaceRoot(targetPath);
     }
 
     private async void OnOpenFolderClicked(object? sender, RoutedEventArgs e)
@@ -544,6 +579,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        await _editorHost.SaveAllDirtyDocumentsAsync();
         ShowOutputPanel();
         AppendOutput(Loc.Get("status.building"));
         var ok = await _launchService.BuildAsync();
@@ -559,6 +595,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        await _editorHost.SaveAllDirtyDocumentsAsync();
         var profileName = _launchService.SelectedProfile?.DisplayName ?? string.Empty;
         ShowOutputPanel();
         AppendOutput(Loc.Format("status.buildAndRun", profileName));
@@ -608,6 +645,13 @@ public partial class MainWindow : Window
 
     private void OnMainWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F && e.KeyModifiers == (KeyModifiers.Alt | KeyModifiers.Shift))
+        {
+            e.Handled = true;
+            OnFormatDocumentClicked(sender, e);
+            return;
+        }
+
         if (_launchService is null)
         {
             return;
@@ -788,6 +832,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        await _editorHost.SaveAllDirtyDocumentsAsync();
         ShowOutputPanel();
         var ok = await _debugService.StartDebuggingAsync();
         if (!ok)
@@ -1056,6 +1101,9 @@ public partial class MainWindow : Window
     private void OnToggleOutputClicked(object? sender, RoutedEventArgs e) =>
         TogglePanel(DockLayoutService.OutputPanelId);
 
+    private void OnToggleErrorsClicked(object? sender, RoutedEventArgs e) =>
+        TogglePanel(DockLayoutService.ErrorListPanelId);
+
     private void OnToggleTerminalClicked(object? sender, RoutedEventArgs e)
     {
         var panel = _dockLayout?.GetPanel(DockLayoutService.TerminalPanelId);
@@ -1089,6 +1137,34 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnFormatDocumentClicked(object? sender, RoutedEventArgs e)
+    {
+        var doc = _editorHost.ActiveDocument;
+        if (doc is null || _languageProviders is null)
+        {
+            return;
+        }
+
+        var provider = _languageProviders.GetForDocument(doc)
+                       ?? _languageProviders.GetByLanguageId(doc.LanguageId);
+        var formatter = provider?.FormattingProvider;
+        if (formatter is null)
+        {
+            StatusBarText.Text = Loc.Format("status.noFormatter", doc.LanguageId);
+            return;
+        }
+
+        var insertSpaces = _uiSettings?.InsertSpaces ?? UiSettingsService.DefaultInsertSpaces;
+        var formatted = await formatter.FormatDocumentAsync(doc, new FormattingOptions(TabSize: 4, InsertSpaces: insertSpaces));
+        if (formatted is null || string.Equals(formatted, doc.GetText(), StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        doc.Replace(0, doc.Length, formatted);
+        StatusBarText.Text = Loc.Format("status.formatted", doc.DisplayName);
+    }
+
     private void OnResetLayoutClicked(object? sender, RoutedEventArgs e)
     {
         _dockLayout?.ResetToDefault();
@@ -1109,6 +1185,7 @@ public partial class MainWindow : Window
     private void ApplyLocalization()
     {
         MenuFile.Header = Loc.Get("menu.file");
+        MenuFileNewProject.Header = Loc.Get("menu.file.newProject");
         MenuFileOpenFolder.Header = Loc.Get("menu.file.openFolder");
         MenuFileCloseFolder.Header = Loc.Get("menu.file.closeFolder");
         MenuFileExit.Header = Loc.Get("menu.file.exit");
@@ -1119,10 +1196,12 @@ public partial class MainWindow : Window
         MenuEditCut.Header = Loc.Get("menu.edit.cut");
         MenuEditCopy.Header = Loc.Get("menu.edit.copy");
         MenuEditPaste.Header = Loc.Get("menu.edit.paste");
+        MenuEditFormatDocument.Header = Loc.Get("menu.edit.formatDocument");
 
         MenuView.Header = Loc.Get("menu.view");
         MenuViewExplorer.Header = Loc.Get("menu.view.explorer");
         MenuViewOutput.Header = Loc.Get("menu.view.output");
+        MenuViewErrors.Header = Loc.Get("menu.view.errors");
         MenuViewTerminal.Header = Loc.Get("menu.view.terminal");
         MenuViewProperties.Header = Loc.Get("menu.view.properties");
         MenuViewResetLayout.Header = Loc.Get("menu.view.resetLayout");

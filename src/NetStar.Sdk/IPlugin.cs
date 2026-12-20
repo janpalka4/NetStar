@@ -24,4 +24,5 @@ public interface IPluginContext
     void RegisterLaunchProvider(ILaunchProvider provider) { }
     void RegisterDebugAdapterProvider(IDebugAdapterProvider provider) { }
     void RegisterCallHierarchyProvider(ICallHierarchyProvider provider) { }
+    void RegisterProjectTemplateProvider(IProjectTemplateProvider provider) { }
 }

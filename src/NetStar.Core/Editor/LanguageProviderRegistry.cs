@@ -176,6 +176,48 @@ public sealed class LanguageProviderRegistry
         return chain;
     }
 
+    /// <summary>
+    /// Returns all distinct <see cref="ICodeActionProvider"/> instances applicable to <paramref name="document"/>,
+    /// ordered from the highest-priority primary provider through its base language chain and any
+    /// additional matching plugin providers for the same language.
+    /// </summary>
+    public IReadOnlyList<ICodeActionProvider> GetCodeActionProviders(IDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        var result = new List<ICodeActionProvider>();
+        var seen = new HashSet<ICodeActionProvider>();
+
+        void Add(ICodeActionProvider? provider)
+        {
+            if (provider is not null && seen.Add(provider))
+            {
+                result.Add(provider);
+            }
+        }
+
+        var primary = GetForDocument(document);
+        if (primary is not null)
+        {
+            var chain = GetHighlightChain(primary);
+            for (var i = chain.Count - 1; i >= 0; i--)
+            {
+                Add(chain[i].CodeActionProvider);
+            }
+
+            // Include any additional plugins registered for the same language ID.
+            if (_byLanguageId.TryGetValue(primary.LanguageId, out var sameLang))
+            {
+                for (var i = 0; i < sameLang.Count; i++)
+                {
+                    Add(sameLang[i].CodeActionProvider);
+                }
+            }
+        }
+
+        return result;
+    }
+
     private static bool IsExplicitlyRejected(ILanguageProvider provider, string path, string? contentSample)
     {
         try

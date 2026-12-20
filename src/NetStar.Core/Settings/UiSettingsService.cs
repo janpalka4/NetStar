@@ -17,6 +17,9 @@ public sealed class UiSettingsService
     public const string DefaultEditorFontFamily = "JetBrains Mono";
     public const string DefaultLanguage = "en";
     public const string DefaultThemeId = Themes.BuiltInThemes.DarkId;
+    public const bool DefaultShowWhitespace = false;
+    public const bool DefaultInsertSpaces = true;
+    public const bool DefaultWordWrap = false;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -30,6 +33,9 @@ public sealed class UiSettingsService
     private double _editorFontSize = DefaultEditorFontSize;
     private string _language = DefaultLanguage;
     private string _themeId = DefaultThemeId;
+    private bool _showWhitespace = DefaultShowWhitespace;
+    private bool _insertSpaces = DefaultInsertSpaces;
+    private bool _wordWrap = DefaultWordWrap;
 
     public double UiScale => _uiScale;
     public string EditorFontFamily => _editorFontFamily;
@@ -37,10 +43,16 @@ public sealed class UiSettingsService
     public EditorFontSettings EditorFont => new(_editorFontFamily, _editorFontSize);
     public string Language => _language;
     public string ThemeId => _themeId;
+    public bool ShowWhitespace => _showWhitespace;
+    public bool InsertSpaces => _insertSpaces;
+    public bool WordWrap => _wordWrap;
 
     public event EventHandler<double>? UiScaleChanged;
     public event EventHandler<EditorFontSettings>? EditorFontChanged;
     public event EventHandler<string>? LanguageChanged;
+    public event EventHandler<bool>? ShowWhitespaceChanged;
+    public event EventHandler<bool>? InsertSpacesChanged;
+    public event EventHandler<bool>? WordWrapChanged;
 
     public UiSettingsService(string? storageFilePath = null)
     {
@@ -162,6 +174,57 @@ public sealed class UiSettingsService
         return _themeId;
     }
 
+    public bool SetShowWhitespace(bool showWhitespace, bool persist = true)
+    {
+        if (_showWhitespace == showWhitespace)
+        {
+            return _showWhitespace;
+        }
+
+        _showWhitespace = showWhitespace;
+        if (persist)
+        {
+            Save();
+        }
+
+        ShowWhitespaceChanged?.Invoke(this, _showWhitespace);
+        return _showWhitespace;
+    }
+
+    public bool SetInsertSpaces(bool insertSpaces, bool persist = true)
+    {
+        if (_insertSpaces == insertSpaces)
+        {
+            return _insertSpaces;
+        }
+
+        _insertSpaces = insertSpaces;
+        if (persist)
+        {
+            Save();
+        }
+
+        InsertSpacesChanged?.Invoke(this, _insertSpaces);
+        return _insertSpaces;
+    }
+
+    public bool SetWordWrap(bool wordWrap, bool persist = true)
+    {
+        if (_wordWrap == wordWrap)
+        {
+            return _wordWrap;
+        }
+
+        _wordWrap = wordWrap;
+        if (persist)
+        {
+            Save();
+        }
+
+        WordWrapChanged?.Invoke(this, _wordWrap);
+        return _wordWrap;
+    }
+
     public double IncreaseScale() => SetUiScale(_uiScale + ScaleStep);
 
     public double DecreaseScale() => SetUiScale(_uiScale - ScaleStep);
@@ -177,6 +240,9 @@ public sealed class UiSettingsService
             _editorFontSize = DefaultEditorFontSize;
             _language = DefaultLanguage;
             _themeId = DefaultThemeId;
+            _showWhitespace = DefaultShowWhitespace;
+            _insertSpaces = DefaultInsertSpaces;
+            _wordWrap = DefaultWordWrap;
             return;
         }
 
@@ -189,6 +255,9 @@ public sealed class UiSettingsService
             _editorFontSize = dto is null ? DefaultEditorFontSize : ClampFontSize(dto.EditorFontSize);
             _language = dto is null ? DefaultLanguage : Localization.BuiltInLocalizations.NormalizeCode(dto.Language);
             _themeId = dto is null || string.IsNullOrWhiteSpace(dto.ThemeId) ? DefaultThemeId : dto.ThemeId.Trim();
+            _showWhitespace = dto?.ShowWhitespace ?? DefaultShowWhitespace;
+            _insertSpaces = dto?.InsertSpaces ?? DefaultInsertSpaces;
+            _wordWrap = dto?.WordWrap ?? DefaultWordWrap;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -197,6 +266,9 @@ public sealed class UiSettingsService
             _editorFontSize = DefaultEditorFontSize;
             _language = DefaultLanguage;
             _themeId = DefaultThemeId;
+            _showWhitespace = DefaultShowWhitespace;
+            _insertSpaces = DefaultInsertSpaces;
+            _wordWrap = DefaultWordWrap;
         }
     }
 
@@ -216,7 +288,10 @@ public sealed class UiSettingsService
                 EditorFontFamily = _editorFontFamily,
                 EditorFontSize = _editorFontSize,
                 Language = _language,
-                ThemeId = _themeId
+                ThemeId = _themeId,
+                ShowWhitespace = _showWhitespace,
+                InsertSpaces = _insertSpaces,
+                WordWrap = _wordWrap
             }, JsonOptions);
             File.WriteAllText(_storageFilePath, json);
         }
@@ -258,5 +333,8 @@ public sealed class UiSettingsService
         public double EditorFontSize { get; set; } = DefaultEditorFontSize;
         public string Language { get; set; } = DefaultLanguage;
         public string ThemeId { get; set; } = DefaultThemeId;
+        public bool ShowWhitespace { get; set; } = DefaultShowWhitespace;
+        public bool InsertSpaces { get; set; } = DefaultInsertSpaces;
+        public bool WordWrap { get; set; } = DefaultWordWrap;
     }
 }

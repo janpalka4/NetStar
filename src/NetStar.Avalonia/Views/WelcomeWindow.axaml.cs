@@ -14,6 +14,7 @@ public partial class WelcomeWindow : Window
 {
     private readonly UiSettingsService? _uiSettings;
     private readonly RecentSolutionsService _recentService;
+    private readonly ProjectTemplateService? _templateService;
     private readonly TaskCompletionSource<StartupResult?> _resultSource = new();
     private int _loadedPluginsCount;
 
@@ -30,11 +31,13 @@ public partial class WelcomeWindow : Window
         IThemeService themeService,
         UiSettingsService uiSettings,
         RecentSolutionsService recentService,
-        int loadedPluginsCount)
+        int loadedPluginsCount,
+        ProjectTemplateService? templateService = null)
         : this()
     {
         _uiSettings = uiSettings;
         _loadedPluginsCount = loadedPluginsCount;
+        _templateService = templateService;
         _uiSettings.UiScaleChanged += OnUiScaleChanged;
         Loc.LanguageChanged += OnLanguageChanged;
         ApplyScale(_uiSettings.UiScale);
@@ -163,8 +166,20 @@ public partial class WelcomeWindow : Window
         CompleteWith(new StartupResult(StartupAction.OpenSolution, selected));
     }
 
-    private void OnShowCreatePanelClicked(object? sender, RoutedEventArgs e)
+    private async void OnShowCreatePanelClicked(object? sender, RoutedEventArgs e)
     {
+        if (_templateService is not null)
+        {
+            var wizard = new NewProjectWizardWindow(_templateService, _recentService, _uiSettings);
+            await wizard.ShowDialog(this);
+            if (wizard.CreatedResult is not null)
+            {
+                CompleteWith(wizard.CreatedResult);
+            }
+
+            return;
+        }
+
         ActionsPanel.IsVisible = false;
         CreatePanel.IsVisible = true;
         CreateErrorText.IsVisible = false;

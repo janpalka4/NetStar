@@ -4,7 +4,7 @@
         x:Class="NetStar.Avalonia.Views.PreferencesWindow"
         Title="Preferences"
         Width="380"
-        Height="560"
+        Height="705"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource Theme.Background}">

@@ -67,6 +67,17 @@ public sealed class CodeEditorControl : Control
     private Rect _completionPopupRect;
 
     // Cache štětců / per podle aktivního motivu.
+    private bool _showWhitespace;
+    private bool _insertSpaces = true;
+    private bool _wordWrap;
+    private bool _isDraggingHorizontalScrollbar;
+    private double _hScrollDragStartX;
+    private double _hScrollDragStartOffset;
+    private Rect _hScrollTrackRect;
+    private Rect _hScrollThumbRect;
+    private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+    private static readonly Cursor IbeamCursor = new(StandardCursorType.Ibeam);
+
     private IBrush? _backgroundBrush;
     private IBrush? _foregroundBrush;
     private IBrush? _lineHighlightBrush;
@@ -380,13 +391,22 @@ public sealed class CodeEditorControl : Control
         if (_uiSettings is not null)
         {
             _uiSettings.EditorFontChanged -= OnEditorFontChanged;
+            _uiSettings.ShowWhitespaceChanged -= OnShowWhitespaceChanged;
+            _uiSettings.InsertSpacesChanged -= OnInsertSpacesChanged;
+            _uiSettings.WordWrapChanged -= OnWordWrapChanged;
         }
 
         _themeService = themeService;
         _uiSettings = uiSettings;
         _themeService.ThemeChanged += OnThemeChanged;
         _uiSettings.EditorFontChanged += OnEditorFontChanged;
+        _uiSettings.ShowWhitespaceChanged += OnShowWhitespaceChanged;
+        _uiSettings.InsertSpacesChanged += OnInsertSpacesChanged;
+        _uiSettings.WordWrapChanged += OnWordWrapChanged;
 
+        _showWhitespace = uiSettings.ShowWhitespace;
+        _insertSpaces = uiSettings.InsertSpaces;
+        _wordWrap = uiSettings.WordWrap;
         ApplyFont(uiSettings.EditorFontFamily, uiSettings.EditorFontSize);
         InvalidateThemeCache();
     }
@@ -478,6 +498,8 @@ public sealed class CodeEditorControl : Control
         InvalidateVisual();
     }
 
+    public event EventHandler<(IDocument Document, IReadOnlyList<DiagnosticItem> Diagnostics)>? DiagnosticsChanged;
+
     /// <summary>
     /// Plugin API: nastaví diagnostiky (info/warning/error) pro podtržení v textu i zvýraznění na minimapě.
     /// </summary>
@@ -490,6 +512,7 @@ public sealed class CodeEditorControl : Control
 
         _diagnostics = diagnostics ?? [];
         EmitLineMarkers();
+        DiagnosticsChanged?.Invoke(this, (_document, _diagnostics));
         InvalidateVisual();
     }
 
@@ -617,7 +640,8 @@ public sealed class CodeEditorControl : Control
 
         _caretOffset = prefixStart + insertText.Length;
 
-        // Automatické doplnění `using <Namespace>;`, pokud položka pochází z dosud neimportovaného namespace.
+        // Automatické doplnění `using <Namespace>;` (nebo `@using <Namespace>` v Razor souborech),
+        // pokud položka pochází z dosud neimportovaného namespace.
         if (!string.IsNullOrWhiteSpace(item.RequiredNamespace))
         {
             var addedLen = TryInsertUsingDirective(_document, item.RequiredNamespace);
@@ -632,21 +656,214 @@ public sealed class CodeEditorControl : Control
         InvalidateVisual();
     }
 
-    private static int TryInsertUsingDirective(TextDocument document, string ns)
+    private static bool IsRazorDocument(TextDocument document)
     {
-        var fullText = document.GetText();
-        var directive = $"using {ns};";
-        if (fullText.Contains(directive, StringComparison.Ordinal))
+        if (string.Equals(document.LanguageId, "razor", StringComparison.OrdinalIgnoreCase))
         {
-            return 0;
+            return true;
         }
 
-        var insertOffset = 0;
+        var path = document.FilePath;
+        return !string.IsNullOrEmpty(path) &&
+               (path.EndsWith(".razor", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsRazorHeaderDirective(string trimmedLine)
+    {
+        return trimmedLine.StartsWith("@page", StringComparison.Ordinal) ||
+               trimmedLine.StartsWith("@namespace ", StringComparison.Ordinal) ||
+               trimmedLine.StartsWith("@layout ", StringComparison.Ordinal) ||
+               trimmedLine.StartsWith("@inherits ", StringComparison.Ordinal) ||
+               trimmedLine.StartsWith("@implements ", StringComparison.Ordinal) ||
+               trimmedLine.StartsWith("@attribute ", StringComparison.Ordinal) ||
+               trimmedLine.StartsWith("@typeparam ", StringComparison.Ordinal) ||
+               trimmedLine.StartsWith("@rendermode ", StringComparison.Ordinal) ||
+               trimmedLine.StartsWith("@model ", StringComparison.Ordinal);
+    }
+
+    private static bool IsInsideRazorCodeBlock(string text, int position)
+    {
+        var i = 0;
+        var len = text.Length;
+        while (i < len && i <= position)
+        {
+            if (text[i] == '@' && i + 1 < len && text[i + 1] == '*')
+            {
+                var close = text.IndexOf("*@", i + 2, StringComparison.Ordinal);
+                i = close >= 0 ? close + 2 : len;
+                continue;
+            }
+
+            if (text[i] != '@')
+            {
+                i++;
+                continue;
+            }
+
+            var next = i + 1;
+            if (next >= len)
+            {
+                break;
+            }
+
+            var bracePos = -1;
+            if (text[next] == '{')
+            {
+                bracePos = next;
+            }
+            else if (MatchesRazorWord(text, next, "code", out var afterCode))
+            {
+                var p = afterCode;
+                while (p < len && char.IsWhiteSpace(text[p])) p++;
+                if (p < len && text[p] == '{') bracePos = p;
+            }
+            else if (MatchesRazorWord(text, next, "functions", out var afterFn))
+            {
+                var p = afterFn;
+                while (p < len && char.IsWhiteSpace(text[p])) p++;
+                if (p < len && text[p] == '{') bracePos = p;
+            }
+
+            if (bracePos >= 0)
+            {
+                var depth = 0;
+                var end = len;
+                for (var j = bracePos; j < len; j++)
+                {
+                    var c = text[j];
+                    if (c is '"' or '\'')
+                    {
+                        var q = c;
+                        j++;
+                        while (j < len)
+                        {
+                            if (text[j] == '\\' && j + 1 < len) { j += 2; continue; }
+                            if (text[j] == q) break;
+                            j++;
+                        }
+
+                        continue;
+                    }
+
+                    if (c == '/' && j + 1 < len && text[j + 1] == '/')
+                    {
+                        var nl = text.IndexOf('\n', j + 2);
+                        j = nl >= 0 ? nl : len;
+                        continue;
+                    }
+
+                    if (c == '/' && j + 1 < len && text[j + 1] == '*')
+                    {
+                        var closeComment = text.IndexOf("*/", j + 2, StringComparison.Ordinal);
+                        j = closeComment >= 0 ? closeComment + 1 : len;
+                        continue;
+                    }
+
+                    if (c == '{') depth++;
+                    else if (c == '}')
+                    {
+                        depth--;
+                        if (depth == 0)
+                        {
+                            end = j;
+                            break;
+                        }
+                    }
+                }
+
+                if (position > bracePos && position <= end)
+                {
+                    return true;
+                }
+
+                i = end + 1;
+                continue;
+            }
+
+            i++;
+        }
+
+        return false;
+    }
+
+    private static bool MatchesRazorWord(string text, int start, string word, out int end)
+    {
+        end = start;
+        if (start + word.Length > text.Length ||
+            string.CompareOrdinal(text, start, word, 0, word.Length) != 0)
+        {
+            return false;
+        }
+
+        var after = start + word.Length;
+        if (after < text.Length && (char.IsLetterOrDigit(text[after]) || text[after] == '_'))
+        {
+            return false;
+        }
+
+        end = after;
+        return true;
+    }
+
+    private static int TryInsertUsingDirective(TextDocument document, string ns)
+    {
+        var isRazor = IsRazorDocument(document);
+        var directive = isRazor ? $"@using {ns}" : $"using {ns};";
+        var normalizedNs = ns.Trim();
+
+        // Check for an existing exact using / @using directive before inserting.
+        for (var i = 0; i < document.LineCount; i++)
+        {
+            var trimmed = document.GetLine(i).Trim();
+            if (isRazor)
+            {
+                if (trimmed.StartsWith("@using ", StringComparison.Ordinal))
+                {
+                    var existingNs = trimmed["@using ".Length..].Trim().TrimEnd(';').Trim();
+                    if (string.Equals(existingNs, normalizedNs, StringComparison.Ordinal))
+                    {
+                        return 0;
+                    }
+                }
+            }
+            else if (string.Equals(trimmed, directive, StringComparison.Ordinal))
+            {
+                return 0;
+            }
+        }
+
         var lastUsingEnd = -1;
+        var lastHeaderEnd = -1;
         var lineIndex = 0;
         while (lineIndex < document.LineCount)
         {
             var line = document.GetLine(lineIndex).TrimStart();
+            if (isRazor)
+            {
+                if (line.StartsWith("@using ", StringComparison.Ordinal))
+                {
+                    lastUsingEnd = document.GetLineStartOffset(lineIndex) + document.GetLineLength(lineIndex);
+                    lineIndex++;
+                    continue;
+                }
+
+                if (IsRazorHeaderDirective(line))
+                {
+                    lastHeaderEnd = document.GetLineStartOffset(lineIndex) + document.GetLineLength(lineIndex);
+                    lineIndex++;
+                    continue;
+                }
+
+                if (line.Length == 0 || line.StartsWith("@*", StringComparison.Ordinal))
+                {
+                    lineIndex++;
+                    continue;
+                }
+
+                break;
+            }
+
             if (line.StartsWith("using ", StringComparison.Ordinal) && line.EndsWith(';'))
             {
                 lastUsingEnd = document.GetLineStartOffset(lineIndex) + document.GetLineLength(lineIndex);
@@ -663,10 +880,12 @@ public sealed class CodeEditorControl : Control
             break;
         }
 
+        var anchorEnd = lastUsingEnd >= 0 ? lastUsingEnd : lastHeaderEnd;
+        int insertOffset;
         string insertText;
-        if (lastUsingEnd >= 0)
+        if (anchorEnd >= 0)
         {
-            insertOffset = lastUsingEnd;
+            insertOffset = anchorEnd;
             insertText = $"{document.LineEnding}{directive}";
         }
         else
@@ -821,10 +1040,86 @@ public sealed class CodeEditorControl : Control
         return Math.Max(0, totalHeight - Math.Max(0, Bounds.Height - _lineHeight));
     }
 
+    private double GetMaxHorizontalOffset()
+    {
+        if (_document is null || _wordWrap || _charWidth <= 0)
+        {
+            return 0;
+        }
+
+        var textAreaWidth = Math.Max(0, Bounds.Width - GetTextOriginX() - 16);
+        if (textAreaWidth <= 0)
+        {
+            return 0;
+        }
+
+        var maxLineCols = 0;
+        var lineCount = _document.LineCount;
+        var firstCheck = Math.Clamp(FirstVisibleLine - 20, 0, Math.Max(0, lineCount - 1));
+        var lastCheck = Math.Min(lineCount - 1, firstCheck + VisibleLineCount + 40);
+        for (var i = firstCheck; i <= lastCheck; i++)
+        {
+            var lineText = _document.GetLine(i);
+            var cols = 0;
+            foreach (var ch in lineText)
+            {
+                cols += ch == '\t' ? SpacesPerTab : 1;
+            }
+
+            if (cols > maxLineCols)
+            {
+                maxLineCols = cols;
+            }
+        }
+
+        var contentWidth = maxLineCols * _charWidth + 32;
+        return Math.Max(0, contentWidth - textAreaWidth);
+    }
+
     private void ClampScrollOffsets()
     {
         _verticalOffset = Math.Clamp(_verticalOffset, 0, GetMaxVerticalOffset());
-        _horizontalOffset = Math.Max(0, _horizontalOffset);
+        _horizontalOffset = _wordWrap
+            ? 0
+            : Math.Clamp(_horizontalOffset, 0, GetMaxHorizontalOffset());
+    }
+
+    private void DrawHorizontalScrollbar(DrawingContext context, double width, double height, double textOriginX)
+    {
+        _hScrollTrackRect = default;
+        _hScrollThumbRect = default;
+
+        if (_document is null || _wordWrap)
+        {
+            return;
+        }
+
+        var maxH = GetMaxHorizontalOffset();
+        if (maxH <= 1)
+        {
+            return;
+        }
+
+        const double barHeight = 8;
+        const double bottomMargin = 2;
+        var trackX = textOriginX;
+        var trackWidth = Math.Max(0, width - trackX - 4);
+        if (trackWidth < 40)
+        {
+            return;
+        }
+
+        var trackY = height - barHeight - bottomMargin;
+        var viewWidth = Math.Max(1, width - textOriginX - 16);
+        var totalWidth = viewWidth + maxH;
+        var thumbWidth = Math.Clamp(trackWidth * (viewWidth / totalWidth), 28, trackWidth);
+        var maxThumbTravel = Math.Max(0, trackWidth - thumbWidth);
+        var thumbX = trackX + (maxH > 0 ? maxThumbTravel * (_horizontalOffset / maxH) : 0);
+
+        _hScrollTrackRect = new Rect(trackX, trackY - 2, trackWidth, barHeight + 4);
+        _hScrollThumbRect = new Rect(thumbX, trackY, thumbWidth, barHeight);
+
+        context.DrawRectangle(_borderBrush!, null, _hScrollThumbRect, 4, 4);
     }
 
     public override void Render(DrawingContext context)
@@ -870,11 +1165,16 @@ public sealed class CodeEditorControl : Control
             ? activeFrame.Line.Value - 1
             : -1;
 
-        // Vykreslení pouze viditelných řádků (virtualizace).
+        // Vykreslení pouze viditelných řádků (virtualizace), s volitelným Word Wrap.
+        var maxWrapCols = _wordWrap && _charWidth > 0
+            ? Math.Max(10, (int)Math.Floor(Math.Max(0, width - textOriginX - 16) / _charWidth))
+            : int.MaxValue;
+
+        var currentVisualY = firstLine * _lineHeight - _verticalOffset;
         for (var lineIndex = firstLine; lineIndex <= lastLine; lineIndex++)
         {
-            var y = lineIndex * _lineHeight - _verticalOffset;
-            if (y + _lineHeight < 0 || y > height)
+            var y = _wordWrap ? currentVisualY : lineIndex * _lineHeight - _verticalOffset;
+            if ((!_wordWrap && y + _lineHeight < 0) || y > height)
             {
                 continue;
             }
@@ -987,57 +1287,126 @@ public sealed class CodeEditorControl : Control
             var lineText = _document.GetLine(lineIndex);
             var lineEndOffset = lineStartOffset + lineText.Length;
 
-            // Výběr textu na aktuálním řádku.
-            if (hasSelection && selEnd > lineStartOffset && selStart <= lineEndOffset)
+            // Výběr textu, text, whitespace, diagnostika a kurzor se ořezávají na oblast textu (nesmí přetékat do gutteru).
+            using (context.PushClip(new Rect(gutterWidth + 1, 0, Math.Max(0, width - gutterWidth - 1), height)))
             {
-                var rStart = Math.Max(selStart, lineStartOffset) - lineStartOffset;
-                var rEnd = Math.Min(selEnd, lineEndOffset) - lineStartOffset;
-                var sx = textOriginX + MeasureColumnX(lineText, lineStartOffset, rStart) - _horizontalOffset;
-                var ex = textOriginX + MeasureColumnX(lineText, lineStartOffset, rEnd) - _horizontalOffset;
-                var sw = Math.Max(selEnd > lineEndOffset ? _charWidth * 0.6 : 0, ex - sx);
-                if (sw > 0)
+                // Výběr textu na aktuálním řádku.
+                if (hasSelection && selEnd > lineStartOffset && selStart <= lineEndOffset)
                 {
-                    context.FillRectangle(_selectionBrush!, new Rect(sx, y, sw, _lineHeight));
+                    var rStart = Math.Max(selStart, lineStartOffset) - lineStartOffset;
+                    var rEnd = Math.Min(selEnd, lineEndOffset) - lineStartOffset;
+                    var sx = textOriginX + MeasureColumnX(lineText, lineStartOffset, rStart) - _horizontalOffset;
+                    var ex = textOriginX + MeasureColumnX(lineText, lineStartOffset, rEnd) - _horizontalOffset;
+                    var sw = Math.Max(selEnd > lineEndOffset ? _charWidth * 0.6 : 0, ex - sx);
+                    if (sw > 0)
+                    {
+                        context.FillRectangle(_selectionBrush!, new Rect(sx, y, sw, _lineHeight));
+                    }
                 }
-            }
 
-            // Text řádku (plain text nebo s vrstvou HighlightSpanů z pluginů).
-            if (lineText.Length > 0)
-            {
-                var drawX = textOriginX - _horizontalOffset;
-                if (_highlightSpans.Count == 0 && _inlayHints.Count == 0)
+                // Text řádku (plain text, s vrstvou HighlightSpanů z pluginů, nebo s Word Wrap).
+                var visualRowCount = 1;
+                if (lineText.Length > 0)
                 {
-                    var formatted = new FormattedText(
-                        lineText,
-                        CultureInfo.InvariantCulture,
-                        FlowDirection.LeftToRight,
-                        _typeface,
-                        _fontSize,
-                        _foregroundBrush!);
-                    context.DrawText(formatted, new Point(drawX, y));
+                    var drawX = textOriginX - _horizontalOffset;
+                    if (_wordWrap && lineText.Length > maxWrapCols)
+                    {
+                        var segStart = 0;
+                        var segIndex = 0;
+                        while (segStart < lineText.Length)
+                        {
+                            var segLen = Math.Min(maxWrapCols, lineText.Length - segStart);
+                            if (segStart + segLen < lineText.Length)
+                            {
+                                var breakAt = lineText.LastIndexOfAny([' ', '\t'], segStart + segLen - 1, segLen);
+                                if (breakAt > segStart + maxWrapCols / 3)
+                                {
+                                    segLen = breakAt - segStart + 1;
+                                }
+                            }
+
+                            var segText = lineText.Substring(segStart, segLen);
+                            var segY = y + segIndex * _lineHeight;
+                            if (segY <= height)
+                            {
+                                if (_highlightSpans.Count == 0 && _inlayHints.Count == 0)
+                                {
+                                    var formatted = new FormattedText(
+                                        segText,
+                                        CultureInfo.InvariantCulture,
+                                        FlowDirection.LeftToRight,
+                                        _typeface,
+                                        _fontSize,
+                                        _foregroundBrush!);
+                                    context.DrawText(formatted, new Point(drawX, segY));
+                                }
+                                else
+                                {
+                                    DrawHighlightedLine(context, segText, lineStartOffset + segStart, drawX, segY);
+                                }
+
+                                if (_showWhitespace && segIndex == 0)
+                                {
+                                    DrawWhitespaceForLine(context, segText, lineStartOffset, drawX, segY);
+                                }
+                            }
+
+                            segStart += segLen;
+                            segIndex++;
+                        }
+
+                        visualRowCount = Math.Max(1, segIndex);
+                    }
+                    else
+                    {
+                        if (_highlightSpans.Count == 0 && _inlayHints.Count == 0)
+                        {
+                            var formatted = new FormattedText(
+                                lineText,
+                                CultureInfo.InvariantCulture,
+                                FlowDirection.LeftToRight,
+                                _typeface,
+                                _fontSize,
+                                _foregroundBrush!);
+                            context.DrawText(formatted, new Point(drawX, y));
+                        }
+                        else
+                        {
+                            DrawHighlightedLine(context, lineText, lineStartOffset, drawX, y);
+                        }
+
+                        if (_showWhitespace)
+                        {
+                            DrawWhitespaceForLine(context, lineText, lineStartOffset, drawX, y);
+                        }
+                    }
                 }
-                else
+
+                if (_wordWrap)
                 {
-                    DrawHighlightedLine(context, lineText, lineStartOffset, drawX, y);
+                    currentVisualY += visualRowCount * _lineHeight;
                 }
-            }
 
-            // Podtržení diagnostiky z pluginů (error/warning/info).
-            if (_diagnostics.Count > 0)
-            {
-                DrawDiagnosticsForLine(context, lineText, lineStartOffset, lineEndOffset, textOriginX - _horizontalOffset, y + _lineHeight - 2);
-            }
-
-            // Blikající kurzor.
-            if (IsFocused && _caretVisible && lineIndex == caretLine)
-            {
-                var caretX = textOriginX + MeasureColumnX(lineText, lineStartOffset, caretCol) - _horizontalOffset;
-                if (caretX >= gutterWidth)
+                // Podtržení diagnostiky z pluginů (error/warning/info).
+                if (_diagnostics.Count > 0)
                 {
-                    context.FillRectangle(_cursorBrush!, new Rect(caretX, y + 1, 1.5, Math.Max(2, _lineHeight - 2)));
+                    DrawDiagnosticsForLine(context, lineText, lineStartOffset, lineEndOffset, textOriginX - _horizontalOffset, y + _lineHeight - 2);
+                }
+
+                // Blikající kurzor.
+                if (IsFocused && _caretVisible && lineIndex == caretLine)
+                {
+                    var caretX = textOriginX + MeasureColumnX(lineText, lineStartOffset, caretCol) - _horizontalOffset;
+                    if (caretX >= gutterWidth)
+                    {
+                        context.FillRectangle(_cursorBrush!, new Rect(caretX, y + 1, 1.5, Math.Max(2, _lineHeight - 2)));
+                    }
                 }
             }
         }
+
+        // Vodorovný scrollbar (jen když není zapnutý Word Wrap).
+        DrawHorizontalScrollbar(context, width, height, textOriginX);
 
         // Volitelné overlay popup komponenty (plněné pluginy).
         if (_completionItems.Count > 0)
@@ -1482,10 +1851,30 @@ public sealed class CodeEditorControl : Control
 
     private void DrawCodeActionsPopup(DrawingContext context, double anchorX, double anchorY)
     {
-        const double popupWidth = 280;
-        const int maxVisible = 8;
+        const int maxVisible = 10;
         const double itemHeight = 24;
         var count = Math.Min(maxVisible, _codeActions.Count);
+        var fontSize = Math.Max(10, _fontSize - 1);
+
+        var formattedItems = new List<FormattedText>(count);
+        var maxTextWidth = 180.0;
+        for (var i = 0; i < count; i++)
+        {
+            var ft = new FormattedText(
+                _codeActions[i].Title,
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                _typeface,
+                fontSize,
+                _popoverForegroundBrush!);
+            formattedItems.Add(ft);
+            if (ft.Width > maxTextWidth)
+            {
+                maxTextWidth = ft.Width;
+            }
+        }
+
+        var popupWidth = Math.Clamp(maxTextWidth + 46, 260, Math.Max(260, Bounds.Width - 16));
         var popupHeight = count * itemHeight + 8;
 
         var x = Math.Clamp(anchorX, 4, Math.Max(4, Bounds.Width - popupWidth - 4));
@@ -1494,7 +1883,9 @@ public sealed class CodeEditorControl : Control
             : anchorY;
 
         context.DrawRectangle(_popoverBrush!, new Pen(_borderBrush!, 1), new Rect(x, y, popupWidth, popupHeight), 6, 6);
-        var fontSize = Math.Max(10, _fontSize - 1);
+
+        var badgeTypeface = new Typeface(_typeface.FontFamily, FontStyle.Normal, FontWeight.SemiBold);
+        var badgeBrush = ResolveTokenBrush(HighlightClassifications.Keyword);
 
         for (var i = 0; i < count; i++)
         {
@@ -1505,22 +1896,18 @@ public sealed class CodeEditorControl : Control
                 context.DrawRectangle(_accentBrush!, null, new Rect(x + 4, iy, popupWidth - 8, itemHeight), 4, 4);
             }
 
+            var isUsingAction = action.Title.StartsWith("using ", StringComparison.Ordinal) ||
+                                action.Title.StartsWith("@using ", StringComparison.Ordinal);
             var badgeText = new FormattedText(
-                "+",
+                isUsingAction ? "+" : "›",
                 CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight,
-                new Typeface(_typeface.FontFamily, FontStyle.Normal, FontWeight.SemiBold),
+                badgeTypeface,
                 fontSize,
-                ResolveTokenBrush(HighlightClassifications.Keyword));
+                badgeBrush);
             context.DrawText(badgeText, new Point(x + 12, iy + (itemHeight - badgeText.Height) / 2));
 
-            var ft = new FormattedText(
-                action.Title,
-                CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                _typeface,
-                fontSize,
-                _popoverForegroundBrush!);
+            var ft = formattedItems[i];
             context.DrawText(ft, new Point(x + 28, iy + (itemHeight - ft.Height) / 2));
         }
     }
@@ -1647,6 +2034,30 @@ public sealed class CodeEditorControl : Control
 
         var point = e.GetPosition(this);
         HideDataTip();
+
+        if (!_wordWrap && _hScrollTrackRect.Width > 0 && _hScrollTrackRect.Contains(point))
+        {
+            var maxH = GetMaxHorizontalOffset();
+            if (_hScrollThumbRect.Contains(point))
+            {
+                _isDraggingHorizontalScrollbar = true;
+                _hScrollDragStartX = point.X;
+                _hScrollDragStartOffset = _horizontalOffset;
+                e.Pointer.Capture(this);
+            }
+            else if (maxH > 0)
+            {
+                var ratio = Math.Clamp((point.X - _hScrollTrackRect.X - _hScrollThumbRect.Width * 0.5) / Math.Max(1, _hScrollTrackRect.Width - _hScrollThumbRect.Width), 0, 1);
+                _horizontalOffset = ratio * maxH;
+                ClampScrollOffsets();
+                EmitViewportChanged();
+                InvalidateVisual();
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (point.X <= BreakpointColumnWidth && _debugService is not null && !string.IsNullOrWhiteSpace(_document.FilePath))
         {
             var clickedLine = Math.Clamp((int)Math.Floor((point.Y + _verticalOffset) / _lineHeight) + 1, 1, Math.Max(1, _document.LineCount));
@@ -1696,6 +2107,28 @@ public sealed class CodeEditorControl : Control
         }
 
         var point = e.GetPosition(this);
+        if (_isDraggingHorizontalScrollbar)
+        {
+            Cursor = HandCursor;
+            var maxH = GetMaxHorizontalOffset();
+            var travel = Math.Max(1, _hScrollTrackRect.Width - _hScrollThumbRect.Width);
+            var dx = point.X - _hScrollDragStartX;
+            _horizontalOffset = Math.Clamp(_hScrollDragStartOffset + (dx / travel) * maxH, 0, maxH);
+            EmitViewportChanged();
+            InvalidateVisual();
+            return;
+        }
+
+        if (!_wordWrap && _hScrollTrackRect.Width > 0 && _hScrollTrackRect.Contains(point))
+        {
+            Cursor = HandCursor;
+            HideHoverTip();
+            HideDataTip();
+            return;
+        }
+
+        Cursor = IbeamCursor;
+
         if (!_isDraggingSelection)
         {
             if (_debugService?.State == DebugSessionState.Paused)
@@ -1757,6 +2190,13 @@ public sealed class CodeEditorControl : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (_isDraggingHorizontalScrollbar)
+        {
+            _isDraggingHorizontalScrollbar = false;
+            e.Pointer.Capture(null);
+            return;
+        }
+
         if (_isDraggingSelection)
         {
             _isDraggingSelection = false;
@@ -1787,20 +2227,142 @@ public sealed class CodeEditorControl : Control
             return;
         }
 
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            _horizontalOffset = Math.Max(0, _horizontalOffset - e.Delta.Y * _charWidth * 6);
+            _horizontalOffset -= e.Delta.Y * _charWidth * 6;
+            ClampScrollOffsets();
         }
         else
         {
             _verticalOffset -= e.Delta.Y * _lineHeight * 3;
-            _horizontalOffset = Math.Max(0, _horizontalOffset - e.Delta.X * _charWidth * 6);
+            _horizontalOffset -= e.Delta.X * _charWidth * 6;
             ClampScrollOffsets();
         }
 
         EmitViewportChanged();
         InvalidateVisual();
         e.Handled = true;
+    }
+
+    private static readonly HashSet<string> HtmlVoidElements = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "area", "base", "br", "col", "embed", "hr", "img", "input",
+        "link", "meta", "param", "source", "track", "wbr"
+    };
+
+    private static bool IsMarkupLanguage(TextDocument document)
+    {
+        var lang = document.LanguageId;
+        if (string.Equals(lang, "html", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(lang, "razor", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(lang, "xml", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(lang, "xhtml", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var ext = Path.GetExtension(document.FilePath);
+        return ext.Equals(".html", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".htm", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".xhtml", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".razor", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".cshtml", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".xml", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".axaml", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool TryGetSelfCloseMatchLength(TextDocument document, int caretOffset, out int replaceLength)
+    {
+        replaceLength = 0;
+        if (!TryGetAutoCloseTagName(document, caretOffset, out var openTagName))
+        {
+            return false;
+        }
+
+        var expectedClose = $"></{openTagName}>";
+        if (caretOffset + expectedClose.Length > document.Length)
+        {
+            return false;
+        }
+
+        var after = document.GetText(caretOffset, expectedClose.Length);
+        if (!string.Equals(after, expectedClose, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        replaceLength = expectedClose.Length;
+        return true;
+    }
+
+    internal static bool TryGetAutoCloseTagName(TextDocument document, int caretOffset, out string tagName)
+    {
+        tagName = string.Empty;
+        if (caretOffset <= 0)
+        {
+            return false;
+        }
+
+        if (IsRazorDocument(document) && IsInsideRazorCodeBlock(document.GetText(), caretOffset))
+        {
+            return false;
+        }
+
+        var lookbackStart = Math.Max(0, caretOffset - 512);
+        var slice = document.GetText(lookbackStart, caretOffset - lookbackStart);
+
+        // Ignore self-closing `<Foo /`
+        var trimmedEnd = slice.TrimEnd();
+        if (trimmedEnd.EndsWith('/'))
+        {
+            return false;
+        }
+
+        var lt = -1;
+        for (var i = slice.Length - 1; i >= 0; i--)
+        {
+            if (slice[i] == '>')
+            {
+                return false;
+            }
+
+            if (slice[i] == '<')
+            {
+                lt = i;
+                break;
+            }
+        }
+
+        if (lt < 0 || lt + 1 >= slice.Length)
+        {
+            return false;
+        }
+
+        var first = slice[lt + 1];
+        if (first is '/' or '!' or '?')
+        {
+            return false;
+        }
+
+        var nameEnd = lt + 1;
+        while (nameEnd < slice.Length && (char.IsLetterOrDigit(slice[nameEnd]) || slice[nameEnd] is '-' or '_' or ':' or '.'))
+        {
+            nameEnd++;
+        }
+
+        if (nameEnd == lt + 1)
+        {
+            return false;
+        }
+
+        var candidate = slice.Substring(lt + 1, nameEnd - (lt + 1));
+        if (HtmlVoidElements.Contains(candidate))
+        {
+            return false;
+        }
+
+        tagName = candidate;
+        return true;
     }
 
     protected override void OnTextInput(TextInputEventArgs e)
@@ -1837,6 +2399,41 @@ public sealed class CodeEditorControl : Control
                 _document.GetText(_caretOffset, 1)[0] == ch)
             {
                 _caretOffset++;
+                ResetCaretBlink();
+                EnsureCaretVisible();
+                EmitCaretPosition();
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+
+            // Pokud uživatel napíše `/` před `></tagName>` pro stejný tag, změní jej na self-closing `/>`.
+            if (ch == '/' &&
+                !TryGetSelectionRange(out _, out _) &&
+                IsMarkupLanguage(_document) &&
+                TryGetSelfCloseMatchLength(_document, _caretOffset, out var closeSuffixLength))
+            {
+                _document.Replace(_caretOffset, closeSuffixLength, "/>");
+                _caretOffset += 2;
+                _selectionAnchor = -1;
+                ResetCaretBlink();
+                EnsureCaretVisible();
+                EmitCaretPosition();
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+
+            // Automatické uzavírání HTML / Razor / XML tagů při napsání `>`.
+            if (ch == '>' &&
+                !TryGetSelectionRange(out _, out _) &&
+                IsMarkupLanguage(_document) &&
+                TryGetAutoCloseTagName(_document, _caretOffset, out var tagToClose))
+            {
+                var insert = $"></{tagToClose}>";
+                _document.Replace(_caretOffset, 0, insert);
+                _caretOffset += 1;
+                _selectionAnchor = -1;
                 ResetCaretBlink();
                 EnsureCaretVisible();
                 EmitCaretPosition();
@@ -2131,7 +2728,7 @@ public sealed class CodeEditorControl : Control
                 }
                 else
                 {
-                    InsertTextAtCaret(new string(' ', SpacesPerTab));
+                    InsertTextAtCaret(_insertSpaces ? new string(' ', SpacesPerTab) : "\t");
                 }
 
                 e.Handled = true;
@@ -2281,7 +2878,7 @@ public sealed class CodeEditorControl : Control
         var beforeCaret = col > 0 ? lineText[..Math.Min(col, lineText.Length)].TrimEnd() : string.Empty;
         var afterCaret = col < lineText.Length ? lineText[col..].TrimStart() : string.Empty;
         var nl = _document.LineEnding;
-        var extraIndent = new string(' ', SpacesPerTab);
+        var extraIndent = _insertSpaces ? new string(' ', SpacesPerTab) : "\t";
 
         if (beforeCaret.EndsWith('{') && afterCaret.StartsWith('}'))
         {
@@ -2320,7 +2917,7 @@ public sealed class CodeEditorControl : Control
         var hasSel = TryGetSelectionRange(out var selStart, out var selEnd);
         var firstLine = _document.GetLineFromOffset(hasSel ? selStart : _caretOffset);
         var lastLine = _document.GetLineFromOffset(hasSel ? Math.Max(selStart, selEnd - 1) : _caretOffset);
-        var indent = new string(' ', SpacesPerTab);
+        var indent = _insertSpaces ? new string(' ', SpacesPerTab) : "\t";
         var totalDelta = 0;
 
         for (var line = lastLine; line >= firstLine; line--)
@@ -2832,8 +3429,59 @@ public sealed class CodeEditorControl : Control
     private void OnThemeChanged(object? sender, ThemeDefinition e) =>
         Dispatcher.UIThread.Post(InvalidateThemeCache);
 
+    private void DrawWhitespaceForLine(DrawingContext context, string lineText, int lineStartOffset, double drawX, double y)
+    {
+        var brush = _gutterForegroundBrush!;
+        var cy = y + _lineHeight * 0.5;
+        var dashPen = new Pen(brush, 1.0, lineCap: PenLineCap.Round);
+
+        for (var i = 0; i < lineText.Length; i++)
+        {
+            var ch = lineText[i];
+            if (ch == ' ')
+            {
+                var x1 = drawX + MeasureColumnX(lineText, lineStartOffset, i);
+                var x2 = drawX + MeasureColumnX(lineText, lineStartOffset, i + 1);
+                var cx = (x1 + x2) * 0.5;
+                context.DrawEllipse(brush, null, new Point(cx, cy), 1.1, 1.1);
+            }
+            else if (ch == '\t')
+            {
+                var x1 = drawX + MeasureColumnX(lineText, lineStartOffset, i);
+                var x2 = drawX + MeasureColumnX(lineText, lineStartOffset, i + 1);
+                var pad = Math.Min(3.0, Math.Max(0.5, (x2 - x1) * 0.15));
+                if (x2 - pad > x1 + pad)
+                {
+                    context.DrawLine(dashPen, new Point(x1 + pad, cy), new Point(x2 - pad, cy));
+                }
+            }
+            else
+            {
+                break;
+            }
+        }
+    }
+
     private void OnEditorFontChanged(object? sender, EditorFontSettings font) =>
         Dispatcher.UIThread.Post(() => ApplyFont(font.FontFamily, font.FontSize));
+
+    private void OnShowWhitespaceChanged(object? sender, bool showWhitespace) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            _showWhitespace = showWhitespace;
+            InvalidateVisual();
+        });
+
+    private void OnInsertSpacesChanged(object? sender, bool insertSpaces) =>
+        Dispatcher.UIThread.Post(() => _insertSpaces = insertSpaces);
+
+    private void OnWordWrapChanged(object? sender, bool wordWrap) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            _wordWrap = wordWrap;
+            ClampScrollOffsets();
+            InvalidateVisual();
+        });
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
@@ -2855,6 +3503,15 @@ public sealed class CodeEditorControl : Control
         {
             _uiSettings.EditorFontChanged -= OnEditorFontChanged;
             _uiSettings.EditorFontChanged += OnEditorFontChanged;
+            _uiSettings.ShowWhitespaceChanged -= OnShowWhitespaceChanged;
+            _uiSettings.ShowWhitespaceChanged += OnShowWhitespaceChanged;
+            _uiSettings.InsertSpacesChanged -= OnInsertSpacesChanged;
+            _uiSettings.InsertSpacesChanged += OnInsertSpacesChanged;
+            _uiSettings.WordWrapChanged -= OnWordWrapChanged;
+            _uiSettings.WordWrapChanged += OnWordWrapChanged;
+            _showWhitespace = _uiSettings.ShowWhitespace;
+            _insertSpaces = _uiSettings.InsertSpaces;
+            _wordWrap = _uiSettings.WordWrap;
             ApplyFont(_uiSettings.EditorFontFamily, _uiSettings.EditorFontSize);
         }
 
@@ -2879,6 +3536,9 @@ public sealed class CodeEditorControl : Control
         if (_uiSettings is not null)
         {
             _uiSettings.EditorFontChanged -= OnEditorFontChanged;
+            _uiSettings.ShowWhitespaceChanged -= OnShowWhitespaceChanged;
+            _uiSettings.InsertSpacesChanged -= OnInsertSpacesChanged;
+            _uiSettings.WordWrapChanged -= OnWordWrapChanged;
         }
 
         if (_document is not null)

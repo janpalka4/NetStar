@@ -47,7 +47,8 @@
                 BorderThickness="0"
                 Padding="4"
                 Tapped="OnTreeTapped"
-                KeyDown="OnTreeKeyDown">
+                KeyDown="OnTreeKeyDown"
+                PointerPressed="OnTreePointerPressed">
         <TreeView.Styles>
           <Style Selector="TreeViewItem" x:DataType="controls:ExplorerNodeViewModel">
             <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />

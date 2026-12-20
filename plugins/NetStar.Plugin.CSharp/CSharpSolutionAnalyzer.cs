@@ -92,6 +92,8 @@ public sealed class CSharpSolutionAnalyzer : IDisposable
             _workspaceService.SetAdditionalReferences(packageRefs);
         }
 
+        _workspaceService.SyncProjectContext(solutionRoot);
+
         var csFiles = CSharpAnalysisCache.DiscoverCSharpFiles(solutionRoot);
         var total = csFiles.Count;
 
@@ -222,6 +224,7 @@ public sealed class CSharpSolutionAnalyzer : IDisposable
         }
         _workspaceService.ClearDocuments();
         _workspaceService.SetAdditionalReferences([]);
+        _workspaceService.SyncProjectContext(null);
     }
 
     public void Dispose()

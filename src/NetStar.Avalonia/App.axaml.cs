@@ -102,6 +102,7 @@ public partial class App : Application
         var launchService = new LaunchService();
         var debugService = new DebugService(launchService);
         var callHierarchyProviders = new List<ICallHierarchyProvider>();
+        var projectTemplateService = new ProjectTemplateService();
 
         commands.Register(new UiScaleCommand("ui.scale.increase", "Zvětšit měřítko UI", "Ctrl+OemPlus", s => s.IncreaseScale(), uiSettings));
         commands.Register(new UiScaleCommand("ui.scale.decrease", "Zmenšit měřítko UI", "Ctrl+OemMinus", s => s.DecreaseScale(), uiSettings));
@@ -140,7 +141,8 @@ public partial class App : Application
                     workspaceContext,
                     launchService,
                     debugService,
-                    callHierarchyProviders);
+                    callHierarchyProviders,
+                    projectTemplateService);
                 plugin.Instance.Initialize(context);
             }
         }
@@ -154,7 +156,7 @@ public partial class App : Application
         await minSplashDelay;
 
         var recentService = new RecentSolutionsService();
-        var welcome = new WelcomeWindow(themeService, uiSettings, recentService, loaded.Count);
+        var welcome = new WelcomeWindow(themeService, uiSettings, recentService, loaded.Count, projectTemplateService);
         desktop.MainWindow = welcome;
         welcome.Show();
         splash.Close();
@@ -183,7 +185,8 @@ public partial class App : Application
                 cacheService,
                 launchService,
                 debugService,
-                callHierarchyProviders);
+                callHierarchyProviders,
+                projectTemplateService);
             desktop.MainWindow = mainWindow;
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             mainWindow.Show();
@@ -206,7 +209,8 @@ public partial class App : Application
         IWorkspaceContext workspace,
         LaunchService launchService,
         DebugService debugService,
-        List<ICallHierarchyProvider> callHierarchyProviders) : IPluginContext
+        List<ICallHierarchyProvider> callHierarchyProviders,
+        ProjectTemplateService projectTemplateService) : IPluginContext
     {
         public ICommandService Commands { get; } = commands;
         public IPluginCache Cache { get; } = cache;
@@ -238,6 +242,11 @@ public partial class App : Application
         public void RegisterCallHierarchyProvider(ICallHierarchyProvider provider)
         {
             callHierarchyProviders.Add(provider);
+        }
+
+        public void RegisterProjectTemplateProvider(IProjectTemplateProvider provider)
+        {
+            projectTemplateService.Register(provider);
         }
     }
 }

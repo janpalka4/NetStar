@@ -27,6 +27,7 @@ public sealed class HtmlLanguageProvider : ILanguageProvider
     public ICompletionProvider? CompletionProvider => null;
     public IDiagnosticProvider? DiagnosticProvider => null;
     public ISignatureHelpProvider? SignatureHelpProvider => null;
+    public IDocumentFormattingProvider? FormattingProvider { get; } = new HtmlDocumentFormatter();
 }
 
 public sealed class HtmlSyntaxHighlighter : ISyntaxHighlightProvider
@@ -63,8 +64,10 @@ public sealed class HtmlSyntaxHighlighter : ISyntaxHighlightProvider
 
                 var tagStart = i;
                 var pos = i + 1;
+                var isClosingTag = false;
                 if (pos < len && text[pos] == '/')
                 {
+                    isClosingTag = true;
                     pos++;
                 }
 
@@ -80,6 +83,8 @@ public sealed class HtmlSyntaxHighlighter : ISyntaxHighlightProvider
                     continue;
                 }
 
+                var tagName = text.Substring(nameStart, pos - nameStart);
+                var isSelfClosing = false;
                 spans.Add(new HighlightSpan(tagStart, pos - tagStart, HighlightClassifications.Tag));
                 i = pos;
 
@@ -105,6 +110,7 @@ public sealed class HtmlSyntaxHighlighter : ISyntaxHighlightProvider
                     if (text[i] == '/' && i + 1 < len && text[i + 1] == '>')
                     {
                         spans.Add(new HighlightSpan(i, 2, HighlightClassifications.Tag));
+                        isSelfClosing = true;
                         i += 2;
                         break;
                     }
@@ -172,6 +178,16 @@ public sealed class HtmlSyntaxHighlighter : ISyntaxHighlightProvider
                     }
                 }
 
+                if (!isClosingTag &&
+                    !isSelfClosing &&
+                    string.Equals(tagName, "style", StringComparison.OrdinalIgnoreCase))
+                {
+                    var closeIdx = text.IndexOf("</style", i, StringComparison.OrdinalIgnoreCase);
+                    var contentEnd = closeIdx >= 0 ? closeIdx : len;
+                    HighlightEmbeddedCss(text, i, contentEnd, spans);
+                    i = contentEnd;
+                }
+
                 continue;
             }
 
@@ -212,4 +228,178 @@ public sealed class HtmlSyntaxHighlighter : ISyntaxHighlightProvider
 
     private static bool IsTagNameChar(char c) =>
         char.IsLetterOrDigit(c) || c is '_' or '-' or ':' or '.';
+
+    private static void HighlightEmbeddedCss(string text, int startIndex, int endIndex, List<HighlightSpan> spans)
+    {
+        var i = startIndex;
+        var braceDepth = 0;
+
+        while (i < endIndex)
+        {
+            var c = text[i];
+
+            if (c == '/' && i + 1 < endIndex && text[i + 1] == '*')
+            {
+                var start = i;
+                var end = text.IndexOf("*/", i + 2, endIndex - (i + 2), StringComparison.Ordinal);
+                i = end >= 0 ? end + 2 : endIndex;
+                spans.Add(new HighlightSpan(start, i - start, HighlightClassifications.Comment));
+                continue;
+            }
+
+            if (c is '"' or '\'')
+            {
+                var quote = c;
+                var start = i;
+                i++;
+                while (i < endIndex)
+                {
+                    if (text[i] == '\\' && i + 1 < endIndex)
+                    {
+                        i += 2;
+                        continue;
+                    }
+
+                    if (text[i] == quote)
+                    {
+                        i++;
+                        break;
+                    }
+
+                    i++;
+                }
+
+                spans.Add(new HighlightSpan(start, i - start, HighlightClassifications.String));
+                continue;
+            }
+
+            if (c == '@')
+            {
+                var start = i;
+                i++;
+                while (i < endIndex && IsCssIdentChar(text[i]))
+                {
+                    i++;
+                }
+
+                spans.Add(new HighlightSpan(start, i - start, HighlightClassifications.Keyword));
+                continue;
+            }
+
+            if (c == '#')
+            {
+                var start = i;
+                i++;
+                while (i < endIndex && IsCssIdentChar(text[i]))
+                {
+                    i++;
+                }
+
+                var isColor = braceDepth > 0 && IsHex(text.AsSpan(start + 1, i - start - 1));
+                spans.Add(new HighlightSpan(start, i - start, isColor ? HighlightClassifications.Method : HighlightClassifications.Type));
+                continue;
+            }
+
+            if (c == '.' && i + 1 < endIndex && (char.IsLetter(text[i + 1]) || text[i + 1] == '_' || text[i + 1] == '-'))
+            {
+                var start = i;
+                i++;
+                while (i < endIndex && IsCssIdentChar(text[i]))
+                {
+                    i++;
+                }
+
+                spans.Add(new HighlightSpan(start, i - start, HighlightClassifications.Type));
+                continue;
+            }
+
+            if (char.IsDigit(c))
+            {
+                var start = i;
+                while (i < endIndex && (char.IsDigit(text[i]) || text[i] == '.'))
+                {
+                    i++;
+                }
+
+                while (i < endIndex && (char.IsLetter(text[i]) || text[i] == '%'))
+                {
+                    i++;
+                }
+
+                spans.Add(new HighlightSpan(start, i - start, HighlightClassifications.Number));
+                continue;
+            }
+
+            if (c == '{')
+            {
+                braceDepth++;
+                spans.Add(new HighlightSpan(i, 1, HighlightClassifications.Punctuation));
+                i++;
+                continue;
+            }
+
+            if (c == '}')
+            {
+                braceDepth = Math.Max(0, braceDepth - 1);
+                spans.Add(new HighlightSpan(i, 1, HighlightClassifications.Punctuation));
+                i++;
+                continue;
+            }
+
+            if (c is ':' or ';' or ',')
+            {
+                spans.Add(new HighlightSpan(i, 1, HighlightClassifications.Punctuation));
+                i++;
+                continue;
+            }
+
+            if (char.IsLetter(c) || c is '_' or '-')
+            {
+                var start = i;
+                while (i < endIndex && IsCssIdentChar(text[i]))
+                {
+                    i++;
+                }
+
+                var lookahead = i;
+                while (lookahead < endIndex && char.IsWhiteSpace(text[lookahead]))
+                {
+                    lookahead++;
+                }
+
+                if (braceDepth > 0 && lookahead < endIndex && text[lookahead] == ':')
+                {
+                    spans.Add(new HighlightSpan(start, i - start, HighlightClassifications.Property));
+                }
+                else if (braceDepth == 0)
+                {
+                    spans.Add(new HighlightSpan(start, i - start, HighlightClassifications.Tag));
+                }
+
+                continue;
+            }
+
+            i++;
+        }
+    }
+
+    private static bool IsCssIdentChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '-';
+
+    private static bool IsHex(ReadOnlySpan<char> span)
+    {
+        if (span.Length is not (3 or 4 or 6 or 8))
+        {
+            return false;
+        }
+
+        foreach (var ch in span)
+        {
+            if (!Uri.IsHexDigit(ch))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }

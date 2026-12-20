@@ -23,6 +23,7 @@
 
 - [Architecture and Dependencies](architecture.md) — module overview, boundaries between Host/SDK/plugins, and plugin loading via `AssemblyLoadContext`.
 - [Startup Screen, Welcome Window, and Themes](startup-and-themes.md) — splash screen with plugin loading, project selection/creation window, and the shadcn theme system.
+- [Project and Solution Templates](project-templates.md) — `IProjectTemplateProvider` SDK contract, `ProjectTemplateService`, `dotnet new` integration in the C# plugin, and the two-step New Project Wizard UI.
 - [Solution Explorer](solution-explorer.md) — default `TreeView` file explorer, plugin overrides (`IExplorerProvider`), and theme-driven icons.
 - [UI Scaling and Customization](ui-scaling.md) — runtime text and icon scaling, settings persistence, and the **Customization** panel.
 - [Custom Text Editor and Minimap](editor.md) — custom Piece Table buffer, virtualized rendering without AvaloniaEdit, minimap with markers, plugin hooks, and font customization.

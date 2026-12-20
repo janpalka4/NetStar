@@ -157,8 +157,7 @@ public sealed class CSharpHighlightingTests
         plugin.Initialize(context);
         try
         {
-            var registered = Assert.Single(context.LanguageProviders);
-            Assert.Equal("csharp", registered.LanguageId);
+            var registered = Assert.Single(context.LanguageProviders, p => p.LanguageId == "csharp");
             Assert.Contains(".cs", registered.FileExtensions);
             Assert.NotNull(registered.SyntaxHighlightProvider);
             Assert.NotNull(registered.SemanticHighlightProvider);
@@ -166,6 +165,11 @@ public sealed class CSharpHighlightingTests
             Assert.NotNull(registered.InlayHintProvider);
             Assert.NotNull(registered.SignatureHelpProvider);
             Assert.NotNull(registered.CodeActionProvider);
+
+            var razor = Assert.Single(context.LanguageProviders, p => p.LanguageId == "razor");
+            Assert.Contains(".razor", razor.FileExtensions);
+            Assert.Contains(".cshtml", razor.FileExtensions);
+            Assert.NotNull(razor.SyntaxHighlightProvider);
         }
         finally
         {
