@@ -44,7 +44,7 @@ public sealed class TextDocument : IDocument
     {
         Id = string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N") : id;
         FilePath = filePath ?? string.Empty;
-        LanguageId = languageId ?? DetectLanguageId(FilePath);
+        LanguageId = languageId ?? DetectLanguageId(FilePath, initialText);
         _buffer = new PieceTable(initialText);
         LineEnding = DetectLineEnding(initialText);
         _version = 1;
@@ -75,7 +75,7 @@ public sealed class TextDocument : IDocument
 
         await File.WriteAllTextAsync(path, GetText(), Encoding.UTF8, cancellationToken);
         FilePath = path;
-        LanguageId = DetectLanguageId(path);
+        LanguageId = DetectLanguageId(path, GetText(0, Math.Min(Length, 2048)));
         _savedVersion = _version;
     }
 
@@ -195,30 +195,11 @@ public sealed class TextDocument : IDocument
         ContentChanged?.Invoke(this, new TextDocumentChangedEventArgs(_version, offset, removedLength, insertedLength));
     }
 
-    public static string DetectLanguageId(string? filePath)
-    {
-        if (string.IsNullOrWhiteSpace(filePath))
-        {
-            return "plaintext";
-        }
+    public static string DetectLanguageId(string? filePath) =>
+        FileFormatDetector.DetectFormat(filePath, null);
 
-        var ext = Path.GetExtension(filePath).ToLowerInvariant();
-        return ext switch
-        {
-            ".cs" => "csharp",
-            ".json" => "json",
-            ".md" or ".markdown" => "markdown",
-            ".xml" or ".csproj" or ".props" or ".targets" or ".axaml" or ".xaml" => "xml",
-            ".js" or ".mjs" or ".cjs" => "javascript",
-            ".ts" or ".tsx" => "typescript",
-            ".py" => "python",
-            ".css" => "css",
-            ".html" or ".htm" => "html",
-            ".yml" or ".yaml" => "yaml",
-            ".sh" => "shell",
-            _ => "plaintext"
-        };
-    }
+    public static string DetectLanguageId(string? filePath, string? contentSample) =>
+        FileFormatDetector.DetectFormat(filePath, contentSample);
 
     private static string DetectLineEnding(string? text)
     {

@@ -5,6 +5,28 @@ public interface ILanguageProvider
     string LanguageId { get; }
     IReadOnlyCollection<string> FileExtensions { get; }
 
+    /// <summary>
+    /// Exact file names (case-insensitive) handled by this provider (e.g. <c>.gitignore</c>).
+    /// </summary>
+    IReadOnlyCollection<string> FileNames => [];
+
+    /// <summary>
+    /// Priority when multiple providers match the same file/format. Higher value wins as primary provider.
+    /// </summary>
+    int Priority => 0;
+
+    /// <summary>
+    /// Optional base language/format ID (e.g. <c>"xml"</c>) whose syntax highlighter runs as Layer 0
+    /// before this provider's highlights are merged on top.
+    /// </summary>
+    string? BaseLanguageId => null;
+
+    /// <summary>
+    /// Optional content-based format check. Return <c>true</c> if this provider handles the document,
+    /// <c>false</c> to reject it, or <c>null</c> to fall back to standard format/extension matching.
+    /// </summary>
+    bool? CanHandleDocument(string filePath, string? contentSample) => null;
+
     ISyntaxHighlightProvider? SyntaxHighlightProvider => null;
     ISemanticHighlightProvider? SemanticHighlightProvider { get; }
     ICompletionProvider? CompletionProvider { get; }
@@ -13,6 +35,7 @@ public interface ILanguageProvider
     IHoverProvider? HoverProvider => null;
     IInlayHintProvider? InlayHintProvider => null;
     ICodeActionProvider? CodeActionProvider => null;
+    IDocumentPreviewProvider? PreviewProvider => null;
 }
 
 /// <summary>
@@ -52,6 +75,30 @@ public static class HighlightClassifications
     public const string String = "syntax.string";
     public const string Number = "syntax.number";
     public const string Comment = "syntax.comment";
+    public const string Tag = "syntax.tag";
+    public const string Attribute = "syntax.attribute";
+    public const string Property = "syntax.property";
+    public const string Operator = "syntax.operator";
+    public const string Punctuation = "syntax.punctuation";
+
+    public const string Rainbow0 = "syntax.rainbow0";
+    public const string Rainbow1 = "syntax.rainbow1";
+    public const string Rainbow2 = "syntax.rainbow2";
+    public const string Rainbow3 = "syntax.rainbow3";
+    public const string Rainbow4 = "syntax.rainbow4";
+    public const string Rainbow5 = "syntax.rainbow5";
+    public const string Rainbow6 = "syntax.rainbow6";
+
+    public static IReadOnlyList<string> Rainbow { get; } =
+    [
+        Rainbow0,
+        Rainbow1,
+        Rainbow2,
+        Rainbow3,
+        Rainbow4,
+        Rainbow5,
+        Rainbow6
+    ];
 }
 
 public interface ICompletionProvider

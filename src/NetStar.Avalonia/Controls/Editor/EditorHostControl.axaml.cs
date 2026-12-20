@@ -17,7 +17,9 @@ public partial class EditorHostControl : UserControl
     private readonly DocumentCompletionController _completionController;
     private readonly DocumentSignatureHelpController _signatureHelpController;
     private readonly DocumentCodeActionController _codeActionController;
+    private LanguageProviderRegistry? _languageProviders;
     private TextDocument? _activeDocument;
+    private bool _previewEnabled;
 
     public CodeEditorControl EditorControl => Editor;
     public MinimapControl MinimapControl => Minimap;
@@ -47,7 +49,15 @@ public partial class EditorHostControl : UserControl
         Editor.SaveRequested += async (_, doc) =>
             await SaveDocumentAsync(doc);
         Editor.DocumentModified += (_, _) =>
+        {
             RebuildTabs();
+            if (_previewEnabled)
+            {
+                RefreshPreview();
+            }
+        };
+
+        PreviewToggleButton.Click += (_, _) => TogglePreview();
 
         Minimap.ScrollFractionRequested += (_, fraction) =>
             Editor.ScrollToFraction(fraction);
@@ -61,7 +71,9 @@ public partial class EditorHostControl : UserControl
     {
         Editor.Initialize(themeService, uiSettings);
         Minimap.AttachThemeService(themeService);
+        PreviewPane.AttachThemeService(themeService);
         EmptyStateHost.Content = emptyState;
+        _languageProviders = languageProviders;
         _highlighter.Initialize(languageProviders);
         _completionController.Initialize(languageProviders);
         _signatureHelpController.Initialize(languageProviders);
@@ -156,12 +168,95 @@ public partial class EditorHostControl : UserControl
         EditorArea.IsVisible = hasDoc;
         EmptyStateHost.IsVisible = !hasDoc;
 
+        UpdatePreviewAvailability();
         RebuildTabs();
         ActiveDocumentChanged?.Invoke(this, document);
 
         if (hasDoc)
         {
             Editor.Focus();
+        }
+    }
+
+    public void TogglePreview()
+    {
+        if (ResolvePreviewProvider() is null)
+        {
+            return;
+        }
+
+        _previewEnabled = !_previewEnabled;
+        ApplyPreviewLayout();
+        if (_previewEnabled)
+        {
+            RefreshPreview();
+        }
+    }
+
+    private IDocumentPreviewProvider? ResolvePreviewProvider()
+    {
+        if (_activeDocument is null || _languageProviders is null)
+        {
+            return null;
+        }
+
+        return _languageProviders.GetForDocument(_activeDocument)?.PreviewProvider;
+    }
+
+    private void UpdatePreviewAvailability()
+    {
+        var hasPreview = ResolvePreviewProvider() is not null;
+        PreviewToggleButton.IsVisible = hasPreview;
+        if (!hasPreview)
+        {
+            _previewEnabled = false;
+        }
+
+        ApplyPreviewLayout();
+        if (_previewEnabled)
+        {
+            RefreshPreview();
+        }
+        else
+        {
+            PreviewPane.Clear();
+        }
+    }
+
+    private void ApplyPreviewLayout()
+    {
+        var showPreview = _previewEnabled && ResolvePreviewProvider() is not null;
+        PreviewSplitter.IsVisible = showPreview;
+        PreviewPane.IsVisible = showPreview;
+        EditorArea.ColumnDefinitions[3].Width = showPreview
+            ? new GridLength(1, GridUnitType.Star)
+            : new GridLength(0, GridUnitType.Pixel);
+        PreviewToggleButton.Content = showPreview ? "Hide Preview" : "Preview";
+    }
+
+    private void RefreshPreview()
+    {
+        if (_activeDocument is null)
+        {
+            PreviewPane.Clear();
+            return;
+        }
+
+        var provider = ResolvePreviewProvider();
+        if (provider is null)
+        {
+            PreviewPane.Clear();
+            return;
+        }
+
+        try
+        {
+            var preview = provider.BuildPreview(_activeDocument);
+            PreviewPane.Render(preview);
+        }
+        catch
+        {
+            PreviewPane.Clear();
         }
     }
 

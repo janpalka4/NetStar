@@ -40,8 +40,7 @@ public sealed class DocumentSignatureHelpController : IDisposable
             return;
         }
 
-        var provider = _registry.GetByLanguageId(req.Document.LanguageId)
-                       ?? _registry.GetForFile(req.Document.FilePath);
+        var provider = _registry.GetForDocument(req.Document);
         var signatureHelpProvider = provider?.SignatureHelpProvider;
         if (signatureHelpProvider is null)
         {

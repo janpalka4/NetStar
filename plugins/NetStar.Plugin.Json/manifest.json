@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.json",
+  "name": "JSON Format Support",
+  "version": "0.1.0",
+  "entryAssembly": "NetStar.Plugin.Json.dll"
+}

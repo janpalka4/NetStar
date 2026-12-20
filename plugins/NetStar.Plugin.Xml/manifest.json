@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.xml",
+  "name": "XML Format Support",
+  "version": "0.1.0",
+  "entryAssembly": "NetStar.Plugin.Xml.dll"
+}

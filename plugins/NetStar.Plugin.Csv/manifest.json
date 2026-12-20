@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.csv",
+  "name": "CSV Rainbow Format Support",
+  "version": "0.1.0",
+  "entryAssembly": "NetStar.Plugin.Csv.dll"
+}

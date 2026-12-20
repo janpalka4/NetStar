@@ -12,15 +12,34 @@
             BorderBrush="{DynamicResource Theme.Border}"
             BorderThickness="0,0,0,1"
             IsVisible="False">
-      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-        <StackPanel x:Name="TabStrip" Orientation="Horizontal" Spacing="0" />
-      </ScrollViewer>
+      <Grid ColumnDefinitions="*,Auto">
+        <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <StackPanel x:Name="TabStrip" Orientation="Horizontal" Spacing="0" />
+        </ScrollViewer>
+        <Button x:Name="PreviewToggleButton"
+                Grid.Column="1"
+                Content="Preview"
+                Classes="ghost"
+                FontSize="12"
+                Padding="10,4"
+                Margin="4,2"
+                VerticalAlignment="Center"
+                IsVisible="False" />
+      </Grid>
     </Border>
 
-    <!-- Editor + Minimap -->
-    <Grid x:Name="EditorArea" Grid.Row="1" ColumnDefinitions="*,Auto" IsVisible="False">
+    <!-- Editor + Minimap + Optional Preview -->
+    <Grid x:Name="EditorArea" Grid.Row="1" ColumnDefinitions="*,Auto,Auto,*" IsVisible="False">
       <editor:CodeEditorControl x:Name="Editor" Grid.Column="0" />
       <editor:MinimapControl x:Name="Minimap" Grid.Column="1" />
+      <Border x:Name="PreviewSplitter"
+              Grid.Column="2"
+              Width="1"
+              Background="{DynamicResource Theme.Border}"
+              IsVisible="False" />
+      <editor:DocumentPreviewControl x:Name="PreviewPane"
+                                     Grid.Column="3"
+                                     IsVisible="False" />
     </Grid>
 
     <!-- Empty State -->

@@ -39,8 +39,7 @@ public sealed class DocumentCodeActionController : IDisposable
             return;
         }
 
-        var provider = _registry.GetByLanguageId(req.Document.LanguageId)
-                       ?? _registry.GetForFile(req.Document.FilePath);
+        var provider = _registry.GetForDocument(req.Document);
         var codeActionProvider = provider?.CodeActionProvider;
         if (codeActionProvider is null)
         {

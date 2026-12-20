@@ -19,6 +19,15 @@
     <ProjectReference Include="..\..\src\NetStar.Core\NetStar.Core.csproj" />
     <ProjectReference Include="..\..\src\NetStar.Sdk\NetStar.Sdk.csproj" />
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.CSharp\NetStar.Plugin.CSharp.csproj" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.Xml\NetStar.Plugin.Xml.csproj" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.Json\NetStar.Plugin.Json.csproj" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.Yaml\NetStar.Plugin.Yaml.csproj" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.Html\NetStar.Plugin.Html.csproj" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.Css\NetStar.Plugin.Css.csproj" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.Scss\NetStar.Plugin.Scss.csproj" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.Markdown\NetStar.Plugin.Markdown.csproj" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.Csv\NetStar.Plugin.Csv.csproj" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.GitUtils\NetStar.Plugin.GitUtils.csproj" />
   </ItemGroup>
 
 </Project>

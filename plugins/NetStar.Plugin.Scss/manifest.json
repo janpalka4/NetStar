@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.scss",
+  "name": "SCSS Format Support",
+  "version": "0.1.0",
+  "entryAssembly": "NetStar.Plugin.Scss.dll"
+}

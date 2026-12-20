@@ -119,8 +119,7 @@ public sealed class DocumentHighlighter : IDisposable
             return;
         }
 
-        _provider = _registry.GetByLanguageId(_document.LanguageId)
-                    ?? _registry.GetForFile(_document.FilePath);
+        _provider = _registry.GetForDocument(_document);
 
         if (_provider is null)
         {
@@ -159,24 +158,38 @@ public sealed class DocumentHighlighter : IDisposable
             return;
         }
 
-        // Vrstva 0: okamžité syntaktické zvýraznění pro plynulou odezvu při psaní.
+        // Vrstva 0: okamžité syntaktické zvýraznění přes celý řetězec BaseLanguageId -> primary provider.
+        // Např. SCSS rozšiřuje CSS, budoucí C# provider pro .csproj rozšíří XML základ.
         // Zachováme posunuté předchozí sémantické spany, aby třídy a metody neproblikávaly bíle.
         IReadOnlyList<HighlightSpan> baseSpans = [];
-        if (provider.SyntaxHighlightProvider is not null)
+        var chain = _registry is not null ? _registry.GetHighlightChain(provider) : [provider];
+        for (var i = 0; i < chain.Count; i++)
         {
+            var layer = chain[i];
+            if (layer.SyntaxHighlightProvider is null)
+            {
+                continue;
+            }
+
             try
             {
-                baseSpans = HighlightSpanMerger.Normalize(provider.SyntaxHighlightProvider.GetSyntaxHighlights(document));
-                var immediate = _lastSemanticSpans.Count > 0
-                    ? HighlightSpanMerger.Merge(baseSpans, _lastSemanticSpans)
-                    : baseSpans;
-                _editor.SetHighlightSpans(document.Version, immediate);
+                var layerSpans = HighlightSpanMerger.Normalize(layer.SyntaxHighlightProvider.GetSyntaxHighlights(document));
+                baseSpans = baseSpans.Count == 0
+                    ? layerSpans
+                    : HighlightSpanMerger.Merge(baseSpans, layerSpans);
             }
             catch
             {
                 // Chyba v pluginu nesmí shodit editor.
-                baseSpans = [];
             }
+        }
+
+        if (baseSpans.Count > 0 || chain.Any(c => c.SyntaxHighlightProvider is not null))
+        {
+            var immediate = _lastSemanticSpans.Count > 0
+                ? HighlightSpanMerger.Merge(baseSpans, _lastSemanticSpans)
+                : baseSpans;
+            _editor.SetHighlightSpans(document.Version, immediate);
         }
 
         if (_lastInlayHints.Count > 0)
