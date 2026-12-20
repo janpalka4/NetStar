@@ -1,60 +1,60 @@
-# Vlastní textový editor a minimapa
+# Custom Text Editor and Minimap
 
-NetStar používá **vlastní textový editor napsaný od začátku** bez závislosti na AvaloniaEdit. Jádro editoru zobrazuje prostý text, je optimalizované pro velké soubory a poskytuje připravené rozšiřující body pro pluginy (syntax highlighting, auto-completion, hover tipy a diagnostiku včetně zvýraznění na minimapě).
+NetStar uses a **custom text editor written from scratch** without depending on AvaloniaEdit. The core editor displays plain text, is optimized for large files, and provides extension points for plugins (syntax highlighting, auto-completion, hover tips, and diagnostics with minimap markers).
 
 ---
 
-## 1. Architektura
+## 1. Architecture
 
-| Vrstva | Soubory | Zodpovědnost |
+| Layer | Files | Responsibility |
 | --- | --- | --- |
-| `NetStar.Sdk` | `IDocument.cs`, `ILanguageProvider.cs` | Kontrakty pro dokument, `HighlightSpan`, `ISemanticHighlightProvider`, `ICompletionProvider`, `IDiagnosticProvider`, `ISignatureHelpProvider` a nový zpětně kompatibilní `IHoverProvider`. |
-| `NetStar.Core` | `Editor/PieceTable.cs`, `Editor/TextDocument.cs`, `Editor/LanguageProviderRegistry.cs` | Textový buffer **Piece Table**, model dokumentu s monotónně rostoucí verzí a undo/redo, async načítání/ukládání souborů a registr jazykových providerů. |
-| `NetStar.Core` | `Settings/UiSettingsService.cs` | Perzistentní nastavení písma editoru (`EditorFontFamily`, `EditorFontSize`) s událostí `EditorFontChanged`. |
-| `NetStar.Avalonia` | `Controls/Editor/CodeEditorControl.cs` | Vlastní virtualizovaný renderer přes `DrawingContext` (vykresluje pouze viditelné řádky). |
-| `NetStar.Avalonia` | `Controls/Editor/MinimapControl.cs` | Odzoomovaný scrollbar (minimapa) se vzorkováním pro velké soubory a zvýrazněním řádků s tipy/varováními/chybami. |
-| `NetStar.Avalonia` | `Controls/Editor/EditorHostControl.axaml(.cs)` | Záložky otevřených dokumentů, propojení editoru s minimapou a zobrazení prázdného stavu. |
+| `NetStar.Sdk` | `IDocument.cs`, `ILanguageProvider.cs` | Contracts for documents, `HighlightSpan`, `ISemanticHighlightProvider`, `ICompletionProvider`, `IDiagnosticProvider`, `ISignatureHelpProvider`, `IHoverProvider`, `IInlayHintProvider`, and `ICodeActionProvider`. |
+| `NetStar.Core` | `Editor/PieceTable.cs`, `Editor/TextDocument.cs`, `Editor/LanguageProviderRegistry.cs` | **Piece Table** text buffer, document model with monotonically increasing version and undo/redo, async file loading/saving, and language provider registry. |
+| `NetStar.Core` | `Settings/UiSettingsService.cs` | Persistent editor font settings (`EditorFontFamily`, `EditorFontSize`) with the `EditorFontChanged` event. |
+| `NetStar.Avalonia` | `Controls/Editor/CodeEditorControl.cs` | Custom virtualized renderer using `DrawingContext` (draws visible lines only). |
+| `NetStar.Avalonia` | `Controls/Editor/MinimapControl.cs` | Zoomed-out scrollbar (minimap) with sampling for large files and line markers for info/warning/error diagnostics. |
+| `NetStar.Avalonia` | `Controls/Editor/EditorHostControl.axaml(.cs)` | Open document tabs, wiring between the editor and minimap, and empty-state display. |
 
 ---
 
-## 2. Optimalizace pro velké soubory
+## 2. Large File Optimizations
 
-- **`PieceTable`**: Originální obsah souboru zůstává neměnný, veškeré úpravy se zapisují do append-only `StringBuilder` bufferu a skládají se přes seznam `Piece` úseků.
-- **Line Index**: Začátky řádků se indexují pro vyhledávání `O(log N)` (`GetLineFromOffset`) a čtení `GetLine(lineIndex)` vrací pouze konkrétní řádek bez materializace celého dokumentu. Podporuje konce řádků `LF`, `CRLF` i `CR`.
-- **Virtualizace renderingu**: `CodeEditorControl.Render` kreslí pouze řádky v rozsahu `FirstVisibleLine..LastVisibleLine`.
-- **Vzorkování minimapy**: `MinimapControl` přizpůsobuje hustotu vykreslování výšce ovládacího prvku, takže i soubor se stovkami tisíc řádků se vykreslí v konstantním čase.
-
----
-
-## 3. Rozšiřující body pro pluginy
-
-V jádru editor zatím zobrazuje prostý text, ale rozhraní i vykreslovací vrstvy jsou připraveny pro pluginy:
-
-- **Syntax highlighting**: `CodeEditorControl.SetHighlightSpans(int documentVersion, IReadOnlyList<HighlightSpan>? spans)` — přepisuje barvy textu podle tokenů `Token.*` z aktivního motivu. O dvouvrstvé řízení (Vrstva 0: `ISyntaxHighlightProvider` + Vrstva 1: asynchronní `ISemanticHighlightProvider` s debounce a `CancellationToken`) se stará `DocumentHighlighter` spolu s `HighlightSpanMerger`. Podrobnosti pro C# / Roslyn jsou v [csharp-highlighting.md](csharp-highlighting.md).
-- **Diagnostika (chyby / varování / tipy)**: `CodeEditorControl.SetDiagnostics(int documentVersion, IReadOnlyList<DiagnosticItem>? diagnostics)` — podtrhne problémové úseky v textu a automaticky odešle značky řádků do `MinimapControl.SetLineMarkers(...)`, kde se zobrazí jako barevné pruhy (`Token.Diagnostic.Error`, `Token.Diagnostic.Warning`, `Token.Diagnostic.Info`).
-- **Auto-completion**: `CodeEditorControl.SetCompletionItems(IReadOnlyList<CompletionItem>? items)` a `HideCompletion()` — vykreslí plovoucí popup u kurzoru ve stylu shadcn motivu.
-- **Hover tipy / nápověda**: `IHoverProvider` v `NetStar.Sdk` + `CodeEditorControl.ShowHoverTip(string? text, Point position)` / `HideHoverTip()`.
-
-Pluginy se registrují přes `IPluginContext.RegisterLanguageProvider(...)` do `LanguageProviderRegistry`.
+- **`PieceTable`**: The original file content remains immutable; all edits are appended to an append-only `StringBuilder` buffer and composed via a list of `Piece` slices.
+- **Line Index**: Line start offsets are indexed for `O(log N)` lookup (`GetLineFromOffset`), and `GetLine(lineIndex)` returns only the requested line without materializing the entire document. Supports `LF`, `CRLF`, and `CR` line endings.
+- **Virtualized Rendering**: `CodeEditorControl.Render` draws only lines in `FirstVisibleLine..LastVisibleLine`.
+- **Minimap Sampling**: `MinimapControl` adapts rendering density to the control height so files with hundreds of thousands of lines render in constant time.
 
 ---
 
-## 4. Přizpůsobení písma
+## 3. Plugin Extension Points
 
-V okně **Editor → Preferences** (komponenta `CustomizationPanel`) je dostupná sekce **EDITOR — PÍSMO**:
+The core editor stays language-agnostic while providing full extension layers for plugins:
 
-- výběr rodiny písma (preferovaná monospace písma + nainstalovaná systémová písma),
-- nastavení velikosti písma v rozsahu `8–32 pt`,
-- tlačítko pro obnovení výchozího písma (`JetBrains Mono`, `13 pt`).
+- **Syntax Highlighting**: `CodeEditorControl.SetHighlightSpans(int documentVersion, IReadOnlyList<HighlightSpan>? spans)` overrides text colors using `Token.*` resources from the active theme. Two-layer orchestration (Layer 0: `ISyntaxHighlightProvider`, Layer 1: async `ISemanticHighlightProvider` with debounce and `CancellationToken`) is handled by `DocumentHighlighter` and `HighlightSpanMerger`. See [csharp-highlighting.md](csharp-highlighting.md) for C# / Roslyn details.
+- **Diagnostics (errors / warnings / info)**: `CodeEditorControl.SetDiagnostics(int documentVersion, IReadOnlyList<DiagnosticItem>? diagnostics)` draws wavy squiggles for errors/warnings and dotted underlines for info messages, displays hover tooltips with `Id: Message`, and forwards line markers to `MinimapControl.SetLineMarkers(...)` (`Token.Diagnostic.Error`, `Token.Diagnostic.Warning`, `Token.Diagnostic.Info`).
+- **Auto-completion**: `CodeEditorControl.SetCompletionItems(IReadOnlyList<CompletionItem>? items)` and `HideCompletion()` render a floating popup at the caret styled with shadcn theme tokens.
+- **Hover Tips**: `IHoverProvider` in `NetStar.Sdk` plus `CodeEditorControl.ShowHoverTip(string? text, Point position)` / `HideHoverTip()`.
 
-Změna se projeví okamžitě bez restartu (přepočet metrik řádku a šířky znaku v `CodeEditorControl`) a ukládá se do `ui-settings.json`.
+Plugins register language providers via `IPluginContext.RegisterLanguageProvider(...)` into `LanguageProviderRegistry`.
 
 ---
 
-## 5. Dokování jednotlivých dokumentů
+## 4. Font Customization
 
-Když máš otevřených více dokumentů, můžeš libovolný dokument přesunout do vlastní dokovací zóny (`Left`, `Right`, `Bottom` nebo `Floating`):
+In **Editor → Preferences** (`CustomizationPanel`), the **EDITOR — FONT** section provides:
 
-- Klikni pravým tlačítkem na záložku dokumentu nebo na tlačítko `⋮` v záložce v `EditorHostControl` a vyber **Dokovat vlevo**, **Dokovat vpravo**, **Dokovat dole** nebo **Plovoucí okno**.
-- Dokument se přesune jako dynamický panel s prefixem `doc:` (`DockLayoutService.DocumentPanelPrefix`), zachová svůj `TextDocument` i vlastní minimapu a je možné jej dále přesouvat mezi zónami.
-- V menu `⋯` hlavičky dokovaného dokumentu lze vybrat **Vrátit do editoru**, případně jej tlačítkem `×` zavřít. Dynamické panely `doc:` se neukládají do `dock-layout.json`.
+- font family selection (preferred monospace fonts plus installed system fonts),
+- font size in the range `8–32 pt`,
+- reset button restoring defaults (`JetBrains Mono`, `13 pt`).
+
+Changes apply immediately without restart (recomputing line and character metrics in `CodeEditorControl`) and persist in `ui-settings.json`.
+
+---
+
+## 5. Docking Individual Documents
+
+When multiple documents are open, any document can be moved into its own dock zone (`Left`, `Right`, `Bottom`, or `Floating`):
+
+- Right-click the document tab or click the `⋮` button in `EditorHostControl`, then choose **Dock Left**, **Dock Right**, **Dock Bottom**, or **Float Window**.
+- The document becomes a dynamic panel prefixed with `doc:` (`DockLayoutService.DocumentPanelPrefix`), keeping its `TextDocument` and minimap, and can be moved freely between dock leaves or split recursively.
+- Use the `⋯` / context menu to **Return to Editor**, or close it with `×`. Dynamic `doc:` panels are not persisted to `dock-layout.json`.

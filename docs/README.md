@@ -1,19 +1,20 @@
-# Dokumentace NetStar IDE
+# NetStar IDE Documentation
 
-Tento adresář obsahuje technickou a vývojářskou dokumentaci pro repozitář **NetStar**.
+This directory contains technical and developer documentation for the **NetStar** repository.
 
-## Obsah
-- [Architektura a závislosti](architecture.md) — přehled modulů, hranic mezi Hostem/SDK/pluginy a načítání pluginů přes `AssemblyLoadContext`.
-- [Startovací obrazovka, uvítací okno a motivy](startup-and-themes.md) — splash screen s načítáním pluginů, okno výběru/vytvoření projektu a shadcn theme systém.
-- [Průzkumník řešení (Solution Explorer)](solution-explorer.md) — výchozí `TreeView` průzkumník souborů, přepsání přes pluginy (`IExplorerProvider`) a ikony řízené motivem.
-- [Měřítko UI a Přizpůsobení](ui-scaling.md) — škálování textu a ikon za běhu, perzistence nastavení a panel **Přizpůsobení**.
-- [Vlastní textový editor a minimapa](editor.md) — vlastní Piece Table buffer, virtualizované vykreslování bez AvaloniaEdit, minimapa se značkami, plugin hooky a přizpůsobení písma.
-- [C# syntax highlighting (Roslyn)](csharp-highlighting.md) — dvouvrstvé zvýrazňování (`ISyntaxHighlightProvider` + Roslyn `ISemanticHighlightProvider` nad `AdhocWorkspace`), slučování spanů a příprava na sémantickou analýzu metod/tříd.
-- [Lokalizace (en / cs)](localization.md) — kontrakty `ILocalizationService`, vestavěné slovníky `en` a `cs` (alias `cz`), uživatelské JSON balíčky a přepínání za běhu.
-- [Docking a přesun oken](docking.md) — dokovací zóny (`Left`, `Right`, `Bottom`, `Center`), drag & drop, záložky, plovoucí okna a perzistence rozložení.
-- [Build, spuštění a launchSettings.json](build-and-run.md) — kontrakty `ILaunchProvider`, `LaunchService`, Rider-like toolbar Build/Run/Stop a podpora `Properties/launchSettings.json` z C# pluginu.
-- [Integrovaný terminál](terminal.md) — `TerminalSession` v jádře, ANSI čištění výstupu, dokovatelný `TerminalControl` (`Ctrl+\``), historie příkazů a životní cyklus shellu.
+## Contents
+- [Architecture and Dependencies](architecture.md) — module overview, boundaries between Host/SDK/plugins, and plugin loading via `AssemblyLoadContext`.
+- [Startup Screen, Welcome Window, and Themes](startup-and-themes.md) — splash screen with plugin loading, project selection/creation window, and the shadcn theme system.
+- [Solution Explorer](solution-explorer.md) — default `TreeView` file explorer, plugin overrides (`IExplorerProvider`), and theme-driven icons.
+- [UI Scaling and Customization](ui-scaling.md) — runtime text and icon scaling, settings persistence, and the **Customization** panel.
+- [Custom Text Editor and Minimap](editor.md) — custom Piece Table buffer, virtualized rendering without AvaloniaEdit, minimap with markers, plugin hooks, and font customization.
+- [C# Syntax Highlighting (Roslyn)](csharp-highlighting.md) — two-layer highlighting (`ISyntaxHighlightProvider` + Roslyn `ISemanticHighlightProvider` over `AdhocWorkspace`), span merging, real-time diagnostics, and semantic analysis.
+- [Localization (en / cs)](localization.md) — `ILocalizationService` contracts, built-in `en` and `cs` (`cz` alias) dictionaries, custom JSON packs, and runtime switching.
+- [Recursive Docking and Window Management](docking.md) — recursive binary split tree, 5-way icon compass drag & drop, live drop preview overlay, tab groups, floating windows, and layout persistence.
+- [Build, Run, and launchSettings.json](build-and-run.md) — `ILaunchProvider` contracts, `LaunchService`, Rider-like Build/Run/Stop toolbar, and `Properties/launchSettings.json` support from the C# plugin.
+- [Integrated Terminal](terminal.md) — PTY-backed terminal session, VT100/xterm-256color screen buffer, multi-tab instances, and custom `DrawingContext` rendering.
 
-## Konvence dokumentace
-- Všechny nové funkcionality, veřejné kontrakty v `NetStar.Sdk` a změny architektury musí být zdokumentovány ve formátu Markdown v této složce (`docs/`).
-- Při přidání nového dokumentu přidej odkaz do tohoto rozcestníku.
+## Documentation Conventions
+- All documentation in `docs/` must be written in **English**.
+- Document every new feature, public `NetStar.Sdk` contract, and architectural change as Markdown files in `docs/`.
+- When adding a new document, add a link to this index.

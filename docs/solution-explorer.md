@@ -1,20 +1,20 @@
-# Průzkumník řešení (Solution Explorer)
+# Solution Explorer
 
-NetStar poskytuje výchozí souborový průzkumník, který je navržený tak, aby ho bylo možné **plně přepsat pluginem** (např. průzkumníkem pro `.NET` řešení).
+NetStar ships a default file-system explorer designed to be **fully overridable by plugins** (for example, a `.NET` solution explorer).
 
-## Architektura a přepisování přes pluginy
+## Architecture and Plugin Overrides
 
 - **`NetStar.Sdk`**:
-  - `ExplorerNode` — uzel stromu (`Id`, `Name`, `FullPath`, `IsDirectory`, `IconKey`, `HasChildren`).
-  - `IExplorerProvider` — kontrakt poskytovatele stromu s vlastnostmi `Id`, `DisplayName`, `Priority` a metodami `CanHandle(rootPath)`, `GetRootsAsync(...)`, `GetChildrenAsync(...)`.
-  - `IPluginContext.RegisterExplorerProvider(IExplorerProvider provider)` — způsob registrace vlastního průzkumníka z pluginu.
+  - `ExplorerNode` — tree node (`Id`, `Name`, `FullPath`, `IsDirectory`, `IconKey`, `HasChildren`).
+  - `IExplorerProvider` — provider contract exposing `Id`, `DisplayName`, `Priority`, `CanHandle(rootPath)`, `GetRootsAsync(...)`, and `GetChildrenAsync(...)`.
+  - `IPluginContext.RegisterExplorerProvider(IExplorerProvider provider)` — registers a custom explorer from a plugin.
 - **`NetStar.Core`**:
-  - `FileSystemExplorerProvider` — výchozí průzkumník souborů s prioritou `0`. Zobrazuje složky před soubory (abecedně), přeskakuje `.git` a mapuje přípony souborů na sémantické `IconKey` (`folder`, `file.csharp`, `file.solution`, `file.project`, `file.json`, `file.markdown`, `file.config`, `file`).
-  - `ExplorerService` — spravuje registrované providery a přes `ResolveProvider(rootPath)` vybírá providera s nejvyšší `Priority`, pro kterého platí `CanHandle(rootPath) == true`.
+  - `FileSystemExplorerProvider` — default file explorer with priority `0`. Lists folders before files (alphabetically), skips `.git`, and maps file extensions to semantic `IconKey` values (`folder`, `file.csharp`, `file.solution`, `file.project`, `file.json`, `file.markdown`, `file.config`, `file`).
+  - `ExplorerService` — manages registered providers and resolves the highest-`Priority` provider where `CanHandle(rootPath) == true`.
 - **`NetStar.Avalonia`**:
-  - `SolutionExplorerControl` — `TreeView` s lazy načítáním potomků, obnovením přes událost `ProvidersChanged` a živou aktualizací ikon při změně motivu (`ThemeChanged`).
+  - `SolutionExplorerControl` — `TreeView` with lazy child loading, refresh on `ProvidersChanged`, and live icon updates on `ThemeChanged`.
 
-## Jak přepsat výchozí průzkumník v pluginu
+## Overriding the Default Explorer from a Plugin
 
 ```csharp
 public void Initialize(IPluginContext context)
@@ -23,20 +23,20 @@ public void Initialize(IPluginContext context)
 }
 ```
 
-Stačí implementovat `IExplorerProvider` s `Priority > 0` (např. `100`) a v `CanHandle(rootPath)` ověřit přítomnost `.sln` / `.slnx` / `.csproj`. `ExplorerService` automaticky přepne průzkumník bez zásahu do jádra.
+Implement `IExplorerProvider` with `Priority > 0` (e.g. `100`) and check for `.sln` / `.slnx` / `.csproj` in `CanHandle(rootPath)`. `ExplorerService` switches explorers automatically with no core changes.
 
-## Automatická aktualizace (File Watching)
+## Automatic Refresh (File Watching)
 
-Průzkumník se aktualizuje automaticky pomocí volitelného rozhraní `IExplorerChangeNotifier` v `NetStar.Sdk`:
+The explorer updates automatically via the optional `IExplorerChangeNotifier` interface in `NetStar.Sdk`:
 
-- `FileSystemExplorerProvider` implementuje `IExplorerChangeNotifier` přes `FileSystemExplorerWatcher` (obal nad `FileSystemWatcher` s debounce `150 ms`).
-- Sledují se události `Created`, `Deleted`, `Renamed` a `Error`; změny uvnitř `.git` se ignorují.
-- `SolutionExplorerControl` obnovuje pouze dotčený rozbalený adresář (při změně více složek současně provede plný refresh), přičemž **zachovává rozbalené větve** stromu.
-- Vlastní pluginový průzkumník může volitelně implementovat `IExplorerChangeNotifier`, aby rovněž podporoval automatické aktualizace.
+- `FileSystemExplorerProvider` implements `IExplorerChangeNotifier` through `FileSystemExplorerWatcher` (a wrapper around `FileSystemWatcher` with a `150 ms` debounce).
+- Watches `Created`, `Deleted`, `Renamed`, and `Error` events; ignores changes inside `.git`.
+- `SolutionExplorerControl` refreshes only the affected expanded folder (or does a full refresh when multiple folders change simultaneously) while **preserving expanded tree branches**.
+- Custom plugin explorers may optionally implement `IExplorerChangeNotifier` to support automatic updates.
 
-## Přizpůsobení ikon přes motiv (Theme)
+## Theme-Based Icon Customization
 
-V JSON souboru motivu lze upravit jak **barvu ikon** (sekce `tokens`), tak jejich **vektorový tvar** (sekce `icons`, formát SVG path):
+Theme JSON files can customize both **icon colors** (`tokens` section) and **vector shapes** (`icons` section, SVG path format):
 
 ```json
 {
@@ -52,4 +52,4 @@ V JSON souboru motivu lze upravit jak **barvu ikon** (sekce `tokens`), tak jejic
 }
 ```
 
-Chybějící nebo prázdné záznamy se automaticky doplní z výchozího motivu (`dark` / `light`).
+Missing or empty entries automatically fall back to the base theme (`dark` / `light`).

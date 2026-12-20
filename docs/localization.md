@@ -1,26 +1,26 @@
-# Lokalizace (i18n)
+# Localization (i18n)
 
-NetStar obsahuje lehký lokalizační systém s přepínáním jazyka **za běhu bez restartu**. Ve výchozím nastavení jsou vestavěny jazyky:
+NetStar includes a lightweight localization system with **runtime language switching without restart**. Built-in languages:
 
-- **English (`en`)** — výchozí a zároveň fallback slovník,
-- **Čeština (`cs`, akceptuje i alias `cz`)**.
+- **English (`en`)** — default and fallback dictionary,
+- **Czech (`cs`, also accepts the `cz` alias)**.
 
 ---
 
-## 1. Architektura
+## 1. Architecture
 
-| Vrstva | Soubory | Zodpovědnost |
+| Layer | Files | Responsibility |
 | --- | --- | --- |
-| `NetStar.Sdk` | `ILocalizationService.cs`, `IPlugin.cs` | Kontrakt `ILocalizationService`, `LanguageOption` a zpětně kompatibilní vlastnost `IPluginContext.Localization`. |
-| `NetStar.Core` | `Localization/BuiltInLocalizations.cs`, `Localization/LocalizationService.cs` | Vestavěné slovníky `en` a `cs`, normalizace kódů (`cz` → `cs`), načítání uživatelských JSON balíčků a bezpečný fallback na `en`. |
-| `NetStar.Core` | `Settings/UiSettingsService.cs` | Perzistence zvoleného jazyka (`Language`) v `ui-settings.json`. |
-| `NetStar.Avalonia` | `Localization/Loc.cs`, `Controls/CustomizationPanel.axaml(.cs)` | Přístup ke klíčům (`Loc.Get`, `Loc.Format`), událost `Loc.LanguageChanged` a výběr jazyka v panelu **Přizpůsobení / Preferences**. |
+| `NetStar.Sdk` | `ILocalizationService.cs`, `IPlugin.cs` | `ILocalizationService` contract, `LanguageOption`, and backwards-compatible `IPluginContext.Localization` property. |
+| `NetStar.Core` | `Localization/BuiltInLocalizations.cs`, `Localization/LocalizationService.cs` | Built-in `en` and `cs` dictionaries, code normalization (`cz` → `cs`), loading custom JSON packs, and safe fallback to `en`. |
+| `NetStar.Core` | `Settings/UiSettingsService.cs` | Persistence of the selected language (`Language`) in `ui-settings.json`. |
+| `NetStar.Avalonia` | `Localization/Loc.cs`, `Controls/CustomizationPanel.axaml(.cs)` | Key lookup (`Loc.Get`, `Loc.Format`), `Loc.LanguageChanged` event, and language selector in **Customization / Preferences**. |
 
 ---
 
-## 2. Uživatelské JSON lokalizační soubory
+## 2. Custom JSON Localization Files
 
-Do složky `<AppData>/NetStar/locales/` lze přidávat vlastní soubory `*.json`:
+Custom `*.json` files can be placed in `<AppData>/NetStar/locales/`:
 
 ```json
 {
@@ -33,16 +33,16 @@ Do složky `<AppData>/NetStar/locales/` lze přidávat vlastní soubory `*.json`
 }
 ```
 
-- Chybějící klíče se automaticky doplní z anglického slovníku (`en`).
-- Pokud klíč neexistuje ani v `en`, vrátí se samotný klíč.
-- Neplatný JSON soubor se bezpečně ignoruje bez pádu aplikace.
+- Missing keys automatically fall back to the English (`en`) dictionary.
+- If a key does not exist in `en` either, the key itself is returned.
+- Invalid JSON files are safely ignored without crashing the application.
 
 ---
 
-## 3. Přepnutí jazyka za běhu
+## 3. Runtime Language Switching
 
-V okně **Editor → Preferences** (komponenta `CustomizationPanel`) je v horní části rozbalovací seznam **LANGUAGE / JAZYK**. Změna jazyka:
+In **Editor → Preferences** (`CustomizationPanel`), the **LANGUAGE** dropdown sits at the top. Changing the language:
 
-1. Okamžitě vyvolá `LanguageChanged`.
-2. Aktualizuje menu, stavový řádek, záložky/akce dokování editoru a okno nastavení.
-3. Uloží zvolený kód do `ui-settings.json`.
+1. Immediately raises `LanguageChanged`.
+2. Updates menus, status bar, editor/dock tabs, terminal chrome, and preferences UI.
+3. Saves the selected language code to `ui-settings.json`.

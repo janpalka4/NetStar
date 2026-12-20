@@ -190,6 +190,6 @@ Motivy se ukládají jako čitelné JSON soubory (např. `my-theme.json`), oddě
 3. Všechny dlouhotrvající operace (I/O, Roslyn analýza, indexace) musí být asynchronní a přijímat `CancellationToken`.
 4. Při úpravě `.csproj` souborů pluginů zachovej MSBuild copy targety do `plugins/` složky Hosta.
 5. Všechny nové akce registruj jako `IIdeCommand` s unikátním ID ve formátu `<oblast>.<akce>` (např. `editor.formatDocument`, `netstar.cache.clearAndReload`).
-6. Každou novou funkcionalitu, kontrakt v SDK nebo významnou změnu chování zdokumentuj v Markdown souborech ve složce `docs/` tak, aby byla srozumitelná pro ostatní vývojáře (včetně případného aktualizování [docs/README.md](docs/README.md)).
+6. Každou novou funkcionalitu, kontrakt v SDK nebo významnou změnu chování zdokumentuj v Markdown souborech ve složce `docs/` **v angličtině** tak, aby byla srozumitelná pro ostatní vývojáře (včetně případného aktualizování [docs/README.md](docs/README.md)).
 7. Každou nově implementovanou logiku (např. práci s textovým bufferem, načítání pluginů, cachování nebo Roslyn analyzér) pokryj automatizovanými testy.
 8. V UI dodržuj design systém **shadcn** a používej výhradně sémantické theme tokeny přes `{DynamicResource ...}` (žádné natvrdo zapsané barvy).

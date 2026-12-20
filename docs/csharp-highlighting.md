@@ -1,53 +1,55 @@
-# C# syntax highlighting a Roslyn analýza řešení
+# C# Syntax Highlighting, Diagnostics, and Roslyn Solution Analysis
 
-Plugin `NetStar.Plugin.CSharp` poskytuje dvouvrstvé zvýrazňování syntaxe pro soubory `.cs` a asynchronní Roslyn analýzu celého řešení s diskovým cachováním, aniž by zavlekl jazykově specifickou logiku do jádra (`NetStar.Core` ani `NetStar.Avalonia`).
+The `NetStar.Plugin.CSharp` plugin provides two-layer syntax highlighting for `.cs` files, real-time diagnostics while typing, and asynchronous Roslyn solution analysis with disk caching—without introducing language-specific logic into the core (`NetStar.Core` or `NetStar.Avalonia`).
 
 ---
 
-## 1. Kontrakty v `NetStar.Sdk`
+## 1. Contracts in `NetStar.Sdk`
 
-- **`ISyntaxHighlightProvider`** (volitelná vlastnost `ILanguageProvider.SyntaxHighlightProvider => null`):
-  - Synchronní rychlý lexer (**Vrstva 0**) pro okamžitou odezvu při otevření souboru a při každém stisku klávesy.
+- **`ISyntaxHighlightProvider`** (optional property `ILanguageProvider.SyntaxHighlightProvider => null`):
+  - Fast synchronous lexer (**Layer 0**) for immediate responsiveness when opening a file and on every keystroke.
 - **`ISemanticHighlightProvider`** (`ILanguageProvider.SemanticHighlightProvider`):
-  - Asynchronní analyzér (**Vrstva 1**), který běží mimo UI vlákno s debounce (`120 ms`) a `CancellationTokenSource`.
-  - Vrací `SemanticHighlightResult(DocumentVersion, Spans)`; před aplikací do UI se ověřuje `result.DocumentVersion == currentDocument.Version`.
-  - Událost `HighlightsInvalidated` umožní otevřeným editorům okamžitě obnovit barvy po dokončení analýzy řešení.
+  - Asynchronous analyzer (**Layer 1**) running off the UI thread with debounce (`120 ms`) and `CancellationTokenSource`.
+  - Returns `SemanticHighlightResult(DocumentVersion, Spans)`; `result.DocumentVersion == currentDocument.Version` is verified before applying results to the UI.
+  - The `HighlightsInvalidated` event notifies open editors to re-request semantic highlights once solution analysis finishes.
+- **`IDiagnosticProvider`** (`ILanguageProvider.DiagnosticProvider`):
+  - Returns `DiagnosticResult(DocumentVersion, Diagnostics)` for real-time squiggle underlines and hover tooltips.
 - **`IBackgroundTaskService`** (`IPluginContext.Tasks`):
-  - Umožňuje pluginům hlásit běžící úlohy (`BackgroundTaskInfo` s `Title`, `Detail`, `Completed`, `Total`) do stavového řádku IDE.
+  - Lets plugins report background jobs (`BackgroundTaskInfo` with `Title`, `Detail`, `Completed`, `Total`) to the IDE status bar.
 - **`IWorkspaceContext`** (`IPluginContext.Workspace`):
-  - Informuje pluginy o otevření/zavření kořenové složky řešení (`RootPath`, `WorkspaceOpened`, `WorkspaceClosed`).
+  - Notifies plugins when a solution root folder is opened or closed (`RootPath`, `WorkspaceOpened`, `WorkspaceClosed`).
 - **`HighlightClassifications`**:
   - `syntax.keyword`, `syntax.type`, `syntax.method`, `syntax.string`, `syntax.number`, `syntax.comment`.
 
 ---
 
-## 2. Slučování vrstev a služby v `NetStar.Core`
+## 2. Layer Merging and Core Services (`NetStar.Core`)
 
-- **`HighlightSpanMerger`**: normalizuje rozsahy a slučuje Vrstvu 0 s Vrstvou 1 (sémantické spany mají přednost).
-- **`BackgroundTaskService`**: thread-safe registr úloh zobrazovaných v pravé části stavového řádku.
-- **`WorkspaceContext`**: drží aktivní `RootPath` a vyvolává `WorkspaceOpened` / `WorkspaceClosed`.
-- **`CacheService`**: ukládá data do `<KořenŘešení>/.ns/cache/{pluginId}/` a podporuje dynamické přepnutí kořene (`SetSolutionRoot`).
-- **`ClearCacheCommand`** (`netstar.cache.clearAndReload`): smaže `.ns/cache/` a vyvolá `CacheInvalidated`, na což C# plugin reaguje vyčištěním `AdhocWorkspace` a novou analýzou.
+- **`HighlightSpanMerger`**: normalizes spans and merges Layer 0 with Layer 1 (semantic spans take precedence).
+- **`BackgroundTaskService`**: thread-safe task registry displayed on the right side of the status bar.
+- **`WorkspaceContext`**: tracks the active `RootPath` and raises `WorkspaceOpened` / `WorkspaceClosed`.
+- **`CacheService`**: stores data under `<SolutionRoot>/.ns/cache/{pluginId}/` and supports switching roots via `SetSolutionRoot`.
+- **`ClearCacheCommand`** (`netstar.cache.clearAndReload`): clears `.ns/cache/` and raises `CacheInvalidated`, prompting the C# plugin to reset its `AdhocWorkspace` and re-run analysis.
 
 ---
 
-## 3. Implementace v `NetStar.Plugin.CSharp`
+## 3. Implementation in `NetStar.Plugin.CSharp`
 
-| Třída | Účel |
+| Class | Purpose |
 | --- | --- |
-| `CSharpSyntaxHighlighter` | Rychlý lexer (Vrstva 0) bez Roslynu pro okamžité zvýraznění klíčových slov, řetězců, znaků, čísel a komentářů. |
-| `CSharpWorkspaceService` | Spravuje Roslyn `AdhocWorkspace`, načítá základní BCL reference z `TRUSTED_PLATFORM_ASSEMBLIES`, synchronizuje soubory ze disku i otevřené dokumenty podle ID/cesty a verze. |
-| `CSharpAnalysisCache` | Disková cache v `.ns/cache/netstar.plugin.csharp/manifest.json`. Používá `XxHash64` pro **Solution Fingerprint** (úplná invalidace při změně `.sln`/`.csproj`/props/assets/verze Roslynu) i pro inkrementální invalidaci jednotlivých `.cs` souborů. |
-| `CSharpSolutionAnalyzer` | Asynchronně analyzuje `.cs` soubory v řešení, hlásí průběh do `IBackgroundTaskService` (task `netstar.plugin.csharp.analysis`), ukládá cache a po dokončení zapne `EnableSemanticClassification` a vyvolá `HighlightsInvalidated`. |
-| `CSharpSemanticHighlightProvider` | Roslyn provider (Vrstva 1). Během inicializace zvýrazňuje běžné tokeny; po dokončení analýzy řešení rozšíří zvýraznění o třídy/structy/rozhraní/recordy/enumy/delegáty/typové parametry (`syntax.type`) a metody/konstruktory/lokální funkce/volání (`syntax.method`). |
-| `CSharpCompletionProvider` | Roslyn auto-completion (`SemanticModel.LookupSymbols` bez závislosti na MEF/Features) nad sdíleným `CSharpWorkspaceService`. Podporuje členy po `.` (např. `Console.Wr`), lokální metody/proměnné, typy (včetně implicit usings) i běžná klíčová slova; řadí shody podle prefixu. |
-| `CSharpDiagnosticProvider` | Roslyn `IDiagnosticProvider` pro průběžné zvýrazňování chyb a varování během psaní. Syntaktické chyby hlásí okamžitě; sémantické chyby (`EnableSemanticDiagnostics`) zapíná `CSharpSolutionAnalyzer` po dokončení analýzy řešení. |
+| `CSharpSyntaxHighlighter` | Fast lexer (Layer 0) without Roslyn for immediate highlighting of keywords, strings, chars, numbers, and comments. |
+| `CSharpWorkspaceService` | Manages the Roslyn `AdhocWorkspace`, loads BCL references from `TRUSTED_PLATFORM_ASSEMBLIES`, and syncs disk files and open documents by ID/path and version. |
+| `CSharpAnalysisCache` | Disk cache at `.ns/cache/netstar.plugin.csharp/manifest.json`. Uses `XxHash64` for both the **Solution Fingerprint** (full reset when `.sln`/`.csproj`/props/assets/Roslyn version change) and incremental per-file invalidation. |
+| `CSharpSolutionAnalyzer` | Asynchronously analyzes `.cs` files in the solution, reports progress to `IBackgroundTaskService` (task `netstar.plugin.csharp.analysis`), persists cache, and upon completion enables `EnableSemanticClassification` and `EnableSemanticDiagnostics` and raises `HighlightsInvalidated`. |
+| `CSharpSemanticHighlightProvider` | Roslyn provider (Layer 1). Highlights common tokens during initialization; after solution analysis completes, classifies types (`syntax.type`) and methods/constructors/local functions/calls (`syntax.method`). |
+| `CSharpCompletionProvider` | Roslyn auto-completion (`SemanticModel.LookupSymbols` without MEF/Features dependencies) over the shared `CSharpWorkspaceService`. Supports member completion after `.`, local symbols, types (including implicit usings), and keywords. |
+| `CSharpDiagnosticProvider` | Roslyn `IDiagnosticProvider` for real-time error and warning highlighting while typing. Reports syntax errors immediately; `CSharpSolutionAnalyzer` enables semantic diagnostics (`EnableSemanticDiagnostics`) after solution analysis completes to avoid false positives. |
 
 ---
 
-## 4. Stavový řádek a editor (`NetStar.Avalonia`)
+## 4. Status Bar and Editor (`NetStar.Avalonia`)
 
-- **`MainWindow`**: v pravé části spodního stavového řádku zobrazuje aktivní úlohu na pozadí (`BackgroundTaskPanel`: indikační tečka, text `Roslyn · X/Y (soubor.cs)` a progress bar) pomocí `{DynamicResource ...}` tokenů.
-- **`DocumentHighlighter`**: kromě reakce na změny textu naslouchá i na `ISemanticHighlightProvider.HighlightsInvalidated` a průběžně (debounced, s `CancellationTokenSource` a kontrolou `DocumentVersion`) volá `IDiagnosticProvider`. Během psaní posouvá předchozí diagnostická podtržení, aby neposkakovala.
-- **`CodeEditorControl`**: vykresluje chyby (`Error`) a varování (`Warning`) jako vlnovku (`StreamGeometry`) a informace (`Info`) jako tečkovanou linku pomocí `{DynamicResource Token.Diagnostic.*}` tokenů, aktualizuje značky na minimapě a při najetí myší zobrazuje tooltip se zprávami diagnostik (`Id: Message`).
-- **`DocumentCompletionController`**: vyvolává `ICompletionProvider` na pozadí s `CancellationTokenSource` (okamžitě při `Ctrl+Space` nebo `.`, s krátkým debounce při psaní). V `CodeEditorControl` funguje navigace `↑`/`↓`, potvrzení `Enter`/`Tab` (nahradí prefix před kurzorem), zavření `Esc` i zobrazení typu položky (`Detail`).
+- **`MainWindow`**: displays active background tasks in the status bar (`BackgroundTaskPanel`: indicator dot, `Roslyn · X/Y (file.cs)` text, and progress bar) using `{DynamicResource ...}` tokens.
+- **`DocumentHighlighter`**: subscribes to `ISemanticHighlightProvider.HighlightsInvalidated` and calls `IDiagnosticProvider` asynchronously (debounced, with `CancellationTokenSource` and `DocumentVersion` checks). Shifts existing diagnostic spans while typing so underlines stay stable.
+- **`CodeEditorControl`**: renders `Error` and `Warning` diagnostics as wavy squiggles (`StreamGeometry`) and `Info` diagnostics as dotted lines using `{DynamicResource Token.Diagnostic.*}` tokens, updates minimap markers, and shows hover tooltips (`Id: Message`) on mouseover.
+- **`DocumentCompletionController`**: triggers `ICompletionProvider` in the background with `CancellationTokenSource` (immediately on `Ctrl+Space` or `.`, debounced while typing). Supports `↑`/`↓` navigation, `Enter`/`Tab` accept, `Esc` dismiss, and displaying item `Detail`.
