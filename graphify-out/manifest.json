@@ -1,0 +1,1158 @@
+{
+  "NetStar.sln": {
+    "mtime": 1797780309.050044,
+    "seen": 1797802229.948543,
+    "ast_hash": "3e79f64dd4876a4ab27dcb6d6828b3cc",
+    "semantic_hash": "3e79f64dd4876a4ab27dcb6d6828b3cc"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpAnalysisCache.cs": {
+    "mtime": 1797778526.8136206,
+    "seen": 1797802229.9485836,
+    "ast_hash": "f4e92a0ba70c2bb138c2ae57965b24fd",
+    "semantic_hash": "f4e92a0ba70c2bb138c2ae57965b24fd"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpCallHierarchyProvider.cs": {
+    "mtime": 1797798223.4508877,
+    "seen": 1797802229.9486136,
+    "ast_hash": "21069e1c368fd3c8553527b3b4b0b132",
+    "semantic_hash": "21069e1c368fd3c8553527b3b4b0b132"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpCodeActionProvider.cs": {
+    "mtime": 1797778526.8136206,
+    "seen": 1797802229.9486396,
+    "ast_hash": "006c3d6277857080a6b35b29335f9c35",
+    "semantic_hash": "006c3d6277857080a6b35b29335f9c35"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpCompletionProvider.cs": {
+    "mtime": 1797778526.8136206,
+    "seen": 1797802229.9486647,
+    "ast_hash": "3d8b442930a8ea3f3f811a8adbee2d63",
+    "semantic_hash": "3d8b442930a8ea3f3f811a8adbee2d63"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpDiagnosticProvider.cs": {
+    "mtime": 1797778526.8136206,
+    "seen": 1797802229.948689,
+    "ast_hash": "50c75bdf3d8453ca2c2d58c615b08cd3",
+    "semantic_hash": "50c75bdf3d8453ca2c2d58c615b08cd3"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpInlayHintProvider.cs": {
+    "mtime": 1797778526.8136206,
+    "seen": 1797802229.9487126,
+    "ast_hash": "5d6d8015655718a8185ed8a1d17d45f2",
+    "semantic_hash": "5d6d8015655718a8185ed8a1d17d45f2"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpLanguageProvider.cs": {
+    "mtime": 1797798124.5524323,
+    "seen": 1797802229.9487433,
+    "ast_hash": "ebe06cc42d759a7b126b5807470b428d",
+    "semantic_hash": "ebe06cc42d759a7b126b5807470b428d"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpPlugin.cs": {
+    "mtime": 1797798124.5714324,
+    "seen": 1797802229.9487681,
+    "ast_hash": "d4fa6643b7b0ea6ea7a7d9d7763157f0",
+    "semantic_hash": "d4fa6643b7b0ea6ea7a7d9d7763157f0"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpSemanticHighlightProvider.cs": {
+    "mtime": 1797778526.8136206,
+    "seen": 1797802229.9487925,
+    "ast_hash": "efeab07eb579fb2b2b37233ff4bc68df",
+    "semantic_hash": "efeab07eb579fb2b2b37233ff4bc68df"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpSignatureHelpProvider.cs": {
+    "mtime": 1797778526.8136206,
+    "seen": 1797802229.948817,
+    "ast_hash": "d1642842946e13043ad796b3f6c321ca",
+    "semantic_hash": "d1642842946e13043ad796b3f6c321ca"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpSolutionAnalyzer.cs": {
+    "mtime": 1797780604.275338,
+    "seen": 1797802229.9488409,
+    "ast_hash": "e579a042bffc196999589e21eee60f9b",
+    "semantic_hash": "e579a042bffc196999589e21eee60f9b"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpSyntaxHighlighter.cs": {
+    "mtime": 1797778526.8136206,
+    "seen": 1797802229.9488647,
+    "ast_hash": "f3518de94c20aa2d8d284ba264cd379b",
+    "semantic_hash": "f3518de94c20aa2d8d284ba264cd379b"
+  },
+  "plugins/NetStar.Plugin.CSharp/CSharpWorkspaceService.cs": {
+    "mtime": 1797798189.8037279,
+    "seen": 1797802229.9488885,
+    "ast_hash": "5a8c6081036213660e00681af10b1591",
+    "semantic_hash": "5a8c6081036213660e00681af10b1591"
+  },
+  "plugins/NetStar.Plugin.CSharp/DotNetLaunchProvider.cs": {
+    "mtime": 1797778526.8146205,
+    "seen": 1797802229.9489121,
+    "ast_hash": "8228bb5846d43526c7efa3f270b069da",
+    "semantic_hash": "8228bb5846d43526c7efa3f270b069da"
+  },
+  "plugins/NetStar.Plugin.CSharp/LaunchSettingsParser.cs": {
+    "mtime": 1797778526.8146205,
+    "seen": 1797802229.9489357,
+    "ast_hash": "8eb14f279b67af93d029712300c09402",
+    "semantic_hash": "8eb14f279b67af93d029712300c09402"
+  },
+  "plugins/NetStar.Plugin.CSharp/NetStar.Plugin.CSharp.csproj": {
+    "mtime": 1797797956.348776,
+    "seen": 1797802229.9489594,
+    "ast_hash": "a0fa220062798273b7828487e0725587",
+    "semantic_hash": "a0fa220062798273b7828487e0725587"
+  },
+  "plugins/NetStar.Plugin.CSharp/ProjectAssetsReferenceLoader.cs": {
+    "mtime": 1797780604.2493377,
+    "seen": 1797802229.9489827,
+    "ast_hash": "4d68fb3201cf2de5a173f19dd926a626",
+    "semantic_hash": "4d68fb3201cf2de5a173f19dd926a626"
+  },
+  "plugins/NetStar.Plugin.CSharp/manifest.json": {
+    "mtime": 1797778526.8146205,
+    "seen": 1797802229.9490063,
+    "ast_hash": "a4c096171ff50e1df6c393bf7ac18e5a",
+    "semantic_hash": "a4c096171ff50e1df6c393bf7ac18e5a"
+  },
+  "plugins/NetStar.Plugin.Css/CssPlugin.cs": {
+    "mtime": 1797780250.6590128,
+    "seen": 1797802229.9490302,
+    "ast_hash": "8d9752a67776af83e87f18754591f6a9",
+    "semantic_hash": "8d9752a67776af83e87f18754591f6a9"
+  },
+  "plugins/NetStar.Plugin.Css/NetStar.Plugin.Css.csproj": {
+    "mtime": 1797780250.624013,
+    "seen": 1797802229.949054,
+    "ast_hash": "fedabb43e11e8afbfba96f4dc6532397",
+    "semantic_hash": "fedabb43e11e8afbfba96f4dc6532397"
+  },
+  "plugins/NetStar.Plugin.Css/manifest.json": {
+    "mtime": 1797780250.641013,
+    "seen": 1797802229.9490771,
+    "ast_hash": "b4a0430b5afcc14899c349d02144e848",
+    "semantic_hash": "b4a0430b5afcc14899c349d02144e848"
+  },
+  "plugins/NetStar.Plugin.Csv/CsvPlugin.cs": {
+    "mtime": 1797780275.2920134,
+    "seen": 1797802229.9491007,
+    "ast_hash": "7fcfb4adfd2a7a0d8b3f378de14e25c7",
+    "semantic_hash": "7fcfb4adfd2a7a0d8b3f378de14e25c7"
+  },
+  "plugins/NetStar.Plugin.Csv/NetStar.Plugin.Csv.csproj": {
+    "mtime": 1797780275.2540133,
+    "seen": 1797802229.949124,
+    "ast_hash": "00d14ad75ff75b8ebc95ea82f7269544",
+    "semantic_hash": "00d14ad75ff75b8ebc95ea82f7269544"
+  },
+  "plugins/NetStar.Plugin.Csv/manifest.json": {
+    "mtime": 1797780275.2730134,
+    "seen": 1797802229.9491477,
+    "ast_hash": "480d5545ec21e6d5dfd79cec17a6e8af",
+    "semantic_hash": "480d5545ec21e6d5dfd79cec17a6e8af"
+  },
+  "plugins/NetStar.Plugin.GitUtils/GitUtilsPlugin.cs": {
+    "mtime": 1797780275.3520133,
+    "seen": 1797802229.9491708,
+    "ast_hash": "a1fdbb0fb344d1d03121ec0b7afe2ca5",
+    "semantic_hash": "a1fdbb0fb344d1d03121ec0b7afe2ca5"
+  },
+  "plugins/NetStar.Plugin.GitUtils/NetStar.Plugin.GitUtils.csproj": {
+    "mtime": 1797780275.3110135,
+    "seen": 1797802229.9491947,
+    "ast_hash": "dcbb8f09dcf224bcdf09499890a45bea",
+    "semantic_hash": "dcbb8f09dcf224bcdf09499890a45bea"
+  },
+  "plugins/NetStar.Plugin.GitUtils/manifest.json": {
+    "mtime": 1797780275.3330135,
+    "seen": 1797802229.9492183,
+    "ast_hash": "dd6b640fcdba83b7510f6f8b64940c5d",
+    "semantic_hash": "dd6b640fcdba83b7510f6f8b64940c5d"
+  },
+  "plugins/NetStar.Plugin.Html/HtmlPlugin.cs": {
+    "mtime": 1797780250.6020129,
+    "seen": 1797802229.9492416,
+    "ast_hash": "456cc7d7e2f0744c0d53fa1ffb393015",
+    "semantic_hash": "456cc7d7e2f0744c0d53fa1ffb393015"
+  },
+  "plugins/NetStar.Plugin.Html/NetStar.Plugin.Html.csproj": {
+    "mtime": 1797780250.565013,
+    "seen": 1797802229.949265,
+    "ast_hash": "e4fb8b2dfad970986dee9b139e6286bb",
+    "semantic_hash": "e4fb8b2dfad970986dee9b139e6286bb"
+  },
+  "plugins/NetStar.Plugin.Html/manifest.json": {
+    "mtime": 1797780250.584013,
+    "seen": 1797802229.9492881,
+    "ast_hash": "b8432b862dae3dba5b407e49b229eb96",
+    "semantic_hash": "b8432b862dae3dba5b407e49b229eb96"
+  },
+  "plugins/NetStar.Plugin.Json/JsonPlugin.cs": {
+    "mtime": 1797780232.7610266,
+    "seen": 1797802229.949311,
+    "ast_hash": "8e4e65e4877768875f4a74923c94d174",
+    "semantic_hash": "8e4e65e4877768875f4a74923c94d174"
+  },
+  "plugins/NetStar.Plugin.Json/NetStar.Plugin.Json.csproj": {
+    "mtime": 1797780232.7250266,
+    "seen": 1797802229.9493349,
+    "ast_hash": "fa027dbaabb7854ebf1dc26ae8aaa1db",
+    "semantic_hash": "fa027dbaabb7854ebf1dc26ae8aaa1db"
+  },
+  "plugins/NetStar.Plugin.Json/manifest.json": {
+    "mtime": 1797780232.7420266,
+    "seen": 1797802229.9493582,
+    "ast_hash": "8891fe2179685c527fb994f6082883ea",
+    "semantic_hash": "8891fe2179685c527fb994f6082883ea"
+  },
+  "plugins/NetStar.Plugin.Markdown/MarkdownPlugin.cs": {
+    "mtime": 1797780275.1890132,
+    "seen": 1797802229.949381,
+    "ast_hash": "084376cf7eacbaae5dfff9da8371f447",
+    "semantic_hash": "084376cf7eacbaae5dfff9da8371f447"
+  },
+  "plugins/NetStar.Plugin.Markdown/MarkdownPreviewProvider.cs": {
+    "mtime": 1797780275.2321954,
+    "seen": 1797802229.949405,
+    "ast_hash": "7c758c6d003735ede38018dc55be1217",
+    "semantic_hash": "7c758c6d003735ede38018dc55be1217"
+  },
+  "plugins/NetStar.Plugin.Markdown/NetStar.Plugin.Markdown.csproj": {
+    "mtime": 1797780275.1470134,
+    "seen": 1797802229.9494283,
+    "ast_hash": "d961f069a1707ad6fdf56681b99ca14c",
+    "semantic_hash": "d961f069a1707ad6fdf56681b99ca14c"
+  },
+  "plugins/NetStar.Plugin.Markdown/manifest.json": {
+    "mtime": 1797780275.1690133,
+    "seen": 1797802229.949452,
+    "ast_hash": "44dcd598aa99fb14a2b4164f2962a1fb",
+    "semantic_hash": "44dcd598aa99fb14a2b4164f2962a1fb"
+  },
+  "plugins/NetStar.Plugin.Scss/NetStar.Plugin.Scss.csproj": {
+    "mtime": 1797780250.6760128,
+    "seen": 1797802229.9494755,
+    "ast_hash": "fc53b4ad0d86a3ecd97d8de617edb017",
+    "semantic_hash": "fc53b4ad0d86a3ecd97d8de617edb017"
+  },
+  "plugins/NetStar.Plugin.Scss/ScssPlugin.cs": {
+    "mtime": 1797780250.7140129,
+    "seen": 1797802229.9494991,
+    "ast_hash": "dec1f4a2595680b83b5f141cc6bbd437",
+    "semantic_hash": "dec1f4a2595680b83b5f141cc6bbd437"
+  },
+  "plugins/NetStar.Plugin.Scss/manifest.json": {
+    "mtime": 1797780250.6950128,
+    "seen": 1797802229.9495223,
+    "ast_hash": "7af3329c4925e890cf61320d1b4b936e",
+    "semantic_hash": "7af3329c4925e890cf61320d1b4b936e"
+  },
+  "plugins/NetStar.Plugin.Xml/NetStar.Plugin.Xml.csproj": {
+    "mtime": 1797780232.6660266,
+    "seen": 1797802229.9495456,
+    "ast_hash": "242f51a5673c668334c91578988df42e",
+    "semantic_hash": "242f51a5673c668334c91578988df42e"
+  },
+  "plugins/NetStar.Plugin.Xml/XmlPlugin.cs": {
+    "mtime": 1797780232.7050266,
+    "seen": 1797802229.9495695,
+    "ast_hash": "425ec064d842a77008e366d77fdfe2a3",
+    "semantic_hash": "425ec064d842a77008e366d77fdfe2a3"
+  },
+  "plugins/NetStar.Plugin.Xml/manifest.json": {
+    "mtime": 1797780232.6840267,
+    "seen": 1797802229.9495938,
+    "ast_hash": "5b4e33dc55069e29d3e4fd8a6be103be",
+    "semantic_hash": "5b4e33dc55069e29d3e4fd8a6be103be"
+  },
+  "plugins/NetStar.Plugin.Yaml/NetStar.Plugin.Yaml.csproj": {
+    "mtime": 1797780232.7780266,
+    "seen": 1797802229.9496171,
+    "ast_hash": "8677c46c6191eb719c6dcc1475687b54",
+    "semantic_hash": "8677c46c6191eb719c6dcc1475687b54"
+  },
+  "plugins/NetStar.Plugin.Yaml/YamlPlugin.cs": {
+    "mtime": 1797780232.8210266,
+    "seen": 1797802229.9496405,
+    "ast_hash": "db8bc2b17c6e8eb1193a20a7c668ebbe",
+    "semantic_hash": "db8bc2b17c6e8eb1193a20a7c668ebbe"
+  },
+  "plugins/NetStar.Plugin.Yaml/manifest.json": {
+    "mtime": 1797780232.7960265,
+    "seen": 1797802229.9496632,
+    "ast_hash": "0274818183381d238803537f4159857f",
+    "semantic_hash": "0274818183381d238803537f4159857f"
+  },
+  "publish/linux-x64/NetStar.Desktop.deps.json": {
+    "mtime": 1797801099.2425354,
+    "seen": 1797802229.9496863,
+    "ast_hash": "85e11ff749492d34637a03f9439a6723",
+    "semantic_hash": "85e11ff749492d34637a03f9439a6723",
+    "ast_empty": true
+  },
+  "publish/linux-x64/NetStar.Desktop.runtimeconfig.json": {
+    "mtime": 1797801099.2435353,
+    "seen": 1797802229.949688,
+    "ast_hash": "8a1ac69843e41effd4689c91a8d0f4e4",
+    "semantic_hash": "8a1ac69843e41effd4689c91a8d0f4e4",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.CSharp/NetStar.Plugin.CSharp.deps.json": {
+    "mtime": 1797801099.0955338,
+    "seen": 1797802229.94969,
+    "ast_hash": "0287cdffa64ae48bbcf761d069ce49ca",
+    "semantic_hash": "0287cdffa64ae48bbcf761d069ce49ca",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.CSharp/NetStar.Plugin.CSharp.runtimeconfig.json": {
+    "mtime": 1797801099.0975337,
+    "seen": 1797802229.9496915,
+    "ast_hash": "5687dfe810c207274b5b69a7050934b8",
+    "semantic_hash": "5687dfe810c207274b5b69a7050934b8",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.CSharp/manifest.json": {
+    "mtime": 1797778526.8146205,
+    "seen": 1797802229.9496932,
+    "ast_hash": "a4c096171ff50e1df6c393bf7ac18e5a",
+    "semantic_hash": "a4c096171ff50e1df6c393bf7ac18e5a"
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Css/NetStar.Plugin.Css.deps.json": {
+    "mtime": 1797801098.76863,
+    "seen": 1797802229.9497242,
+    "ast_hash": "0c80061e95cc156c0d67f834e1681184",
+    "semantic_hash": "0c80061e95cc156c0d67f834e1681184",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Css/NetStar.Plugin.Css.runtimeconfig.json": {
+    "mtime": 1797801098.7695303,
+    "seen": 1797802229.9497259,
+    "ast_hash": "5687dfe810c207274b5b69a7050934b8",
+    "semantic_hash": "5687dfe810c207274b5b69a7050934b8",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Css/manifest.json": {
+    "mtime": 1797780250.641013,
+    "seen": 1797802229.9497275,
+    "ast_hash": "b4a0430b5afcc14899c349d02144e848",
+    "semantic_hash": "b4a0430b5afcc14899c349d02144e848"
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Csv/NetStar.Plugin.Csv.deps.json": {
+    "mtime": 1797801098.74953,
+    "seen": 1797802229.9497654,
+    "ast_hash": "60cf41b2b7ac94bc5345adacaf7ddc02",
+    "semantic_hash": "60cf41b2b7ac94bc5345adacaf7ddc02",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Csv/NetStar.Plugin.Csv.runtimeconfig.json": {
+    "mtime": 1797801098.75953,
+    "seen": 1797802229.9497669,
+    "ast_hash": "5687dfe810c207274b5b69a7050934b8",
+    "semantic_hash": "5687dfe810c207274b5b69a7050934b8",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Csv/manifest.json": {
+    "mtime": 1797780275.2730134,
+    "seen": 1797802229.9497685,
+    "ast_hash": "480d5545ec21e6d5dfd79cec17a6e8af",
+    "semantic_hash": "480d5545ec21e6d5dfd79cec17a6e8af"
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.GitUtils/NetStar.Plugin.GitUtils.deps.json": {
+    "mtime": 1797801098.8155308,
+    "seen": 1797802229.9497979,
+    "ast_hash": "3e3626775e428ff395aa0a91d9aa2173",
+    "semantic_hash": "3e3626775e428ff395aa0a91d9aa2173",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.GitUtils/NetStar.Plugin.GitUtils.runtimeconfig.json": {
+    "mtime": 1797801098.8165307,
+    "seen": 1797802229.9497995,
+    "ast_hash": "5687dfe810c207274b5b69a7050934b8",
+    "semantic_hash": "5687dfe810c207274b5b69a7050934b8",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.GitUtils/manifest.json": {
+    "mtime": 1797780275.3330135,
+    "seen": 1797802229.949801,
+    "ast_hash": "dd6b640fcdba83b7510f6f8b64940c5d",
+    "semantic_hash": "dd6b640fcdba83b7510f6f8b64940c5d"
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Html/NetStar.Plugin.Html.deps.json": {
+    "mtime": 1797801098.8575313,
+    "seen": 1797802229.9498296,
+    "ast_hash": "854f1e30f751e7dc806a1c6f1d5e3571",
+    "semantic_hash": "854f1e30f751e7dc806a1c6f1d5e3571",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Html/NetStar.Plugin.Html.runtimeconfig.json": {
+    "mtime": 1797801098.8595312,
+    "seen": 1797802229.9498312,
+    "ast_hash": "5687dfe810c207274b5b69a7050934b8",
+    "semantic_hash": "5687dfe810c207274b5b69a7050934b8",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Html/manifest.json": {
+    "mtime": 1797780250.584013,
+    "seen": 1797802229.9498327,
+    "ast_hash": "b8432b862dae3dba5b407e49b229eb96",
+    "semantic_hash": "b8432b862dae3dba5b407e49b229eb96"
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Json/NetStar.Plugin.Json.deps.json": {
+    "mtime": 1797801098.7705302,
+    "seen": 1797802229.9498615,
+    "ast_hash": "699e48ccfd22b07f35a3eaeb84df5540",
+    "semantic_hash": "699e48ccfd22b07f35a3eaeb84df5540",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Json/NetStar.Plugin.Json.runtimeconfig.json": {
+    "mtime": 1797801098.7765303,
+    "seen": 1797802229.9498634,
+    "ast_hash": "5687dfe810c207274b5b69a7050934b8",
+    "semantic_hash": "5687dfe810c207274b5b69a7050934b8",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Json/manifest.json": {
+    "mtime": 1797780232.7420266,
+    "seen": 1797802229.9498646,
+    "ast_hash": "8891fe2179685c527fb994f6082883ea",
+    "semantic_hash": "8891fe2179685c527fb994f6082883ea"
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Markdown/NetStar.Plugin.Markdown.deps.json": {
+    "mtime": 1797801098.8995316,
+    "seen": 1797802229.9498928,
+    "ast_hash": "9613de24806df7391eeeaf5ba4656001",
+    "semantic_hash": "9613de24806df7391eeeaf5ba4656001",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Markdown/NetStar.Plugin.Markdown.runtimeconfig.json": {
+    "mtime": 1797801098.9075317,
+    "seen": 1797802229.9498947,
+    "ast_hash": "5687dfe810c207274b5b69a7050934b8",
+    "semantic_hash": "5687dfe810c207274b5b69a7050934b8",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Markdown/manifest.json": {
+    "mtime": 1797780275.1690133,
+    "seen": 1797802229.9498959,
+    "ast_hash": "44dcd598aa99fb14a2b4164f2962a1fb",
+    "semantic_hash": "44dcd598aa99fb14a2b4164f2962a1fb"
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Scss/NetStar.Plugin.Scss.deps.json": {
+    "mtime": 1797801098.7675302,
+    "seen": 1797802229.9499245,
+    "ast_hash": "00e7400187428aa8273d39c061c6c4de",
+    "semantic_hash": "00e7400187428aa8273d39c061c6c4de",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Scss/NetStar.Plugin.Scss.runtimeconfig.json": {
+    "mtime": 1797801098.7695303,
+    "seen": 1797802229.9499257,
+    "ast_hash": "5687dfe810c207274b5b69a7050934b8",
+    "semantic_hash": "5687dfe810c207274b5b69a7050934b8",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Scss/manifest.json": {
+    "mtime": 1797780250.6950128,
+    "seen": 1797802229.949927,
+    "ast_hash": "7af3329c4925e890cf61320d1b4b936e",
+    "semantic_hash": "7af3329c4925e890cf61320d1b4b936e"
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Xml/NetStar.Plugin.Xml.deps.json": {
+    "mtime": 1797801098.7925305,
+    "seen": 1797802229.949956,
+    "ast_hash": "9edc3edd558058bec268f7c3b281d123",
+    "semantic_hash": "9edc3edd558058bec268f7c3b281d123",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Xml/NetStar.Plugin.Xml.runtimeconfig.json": {
+    "mtime": 1797801098.7965305,
+    "seen": 1797802229.9499574,
+    "ast_hash": "5687dfe810c207274b5b69a7050934b8",
+    "semantic_hash": "5687dfe810c207274b5b69a7050934b8",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Xml/manifest.json": {
+    "mtime": 1797780232.6840267,
+    "seen": 1797802229.9499588,
+    "ast_hash": "5b4e33dc55069e29d3e4fd8a6be103be",
+    "semantic_hash": "5b4e33dc55069e29d3e4fd8a6be103be"
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Yaml/NetStar.Plugin.Yaml.deps.json": {
+    "mtime": 1797801098.8175309,
+    "seen": 1797802229.9499876,
+    "ast_hash": "9ad176e095c6ac0f3541f8fd9ed1bf7a",
+    "semantic_hash": "9ad176e095c6ac0f3541f8fd9ed1bf7a",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Yaml/NetStar.Plugin.Yaml.runtimeconfig.json": {
+    "mtime": 1797801098.8185828,
+    "seen": 1797802229.9499888,
+    "ast_hash": "5687dfe810c207274b5b69a7050934b8",
+    "semantic_hash": "5687dfe810c207274b5b69a7050934b8",
+    "ast_empty": true
+  },
+  "publish/linux-x64/plugins/NetStar.Plugin.Yaml/manifest.json": {
+    "mtime": 1797780232.7960265,
+    "seen": 1797802229.94999,
+    "ast_hash": "0274818183381d238803537f4159857f",
+    "semantic_hash": "0274818183381d238803537f4159857f"
+  },
+  "src/NetStar.Avalonia/App.axaml.cs": {
+    "mtime": 1797798139.4254978,
+    "seen": 1797802229.9500184,
+    "ast_hash": "43914453e27ffb48e19bdd6f0720966b",
+    "semantic_hash": "43914453e27ffb48e19bdd6f0720966b"
+  },
+  "src/NetStar.Avalonia/Commands/IdeCommandAdapter.cs": {
+    "mtime": 1797778526.8146205,
+    "seen": 1797802229.9500434,
+    "ast_hash": "e1bbe9048f6c43afa85a685b24756b99",
+    "semantic_hash": "e1bbe9048f6c43afa85a685b24756b99"
+  },
+  "src/NetStar.Avalonia/Controls/CustomizationPanel.axaml.cs": {
+    "mtime": 1797778526.8155246,
+    "seen": 1797802229.9500704,
+    "ast_hash": "2c6194d1193f10ce1eae51cf7a7f395e",
+    "semantic_hash": "2c6194d1193f10ce1eae51cf7a7f395e"
+  },
+  "src/NetStar.Avalonia/Controls/Editor/CodeEditorControl.cs": {
+    "mtime": 1797800474.9134572,
+    "seen": 1797802229.9500966,
+    "ast_hash": "29904744bf81dc7c6cf3baaebfb4aee6",
+    "semantic_hash": "29904744bf81dc7c6cf3baaebfb4aee6"
+  },
+  "src/NetStar.Avalonia/Controls/Editor/DocumentCodeActionController.cs": {
+    "mtime": 1797780297.5880303,
+    "seen": 1797802229.9501252,
+    "ast_hash": "8d4e1001ceb239ea5fdd340179c91e65",
+    "semantic_hash": "8d4e1001ceb239ea5fdd340179c91e65"
+  },
+  "src/NetStar.Avalonia/Controls/Editor/DocumentCompletionController.cs": {
+    "mtime": 1797780288.5300217,
+    "seen": 1797802229.9501543,
+    "ast_hash": "9ff847001ce6de26f437e4c86a1d0d78",
+    "semantic_hash": "9ff847001ce6de26f437e4c86a1d0d78"
+  },
+  "src/NetStar.Avalonia/Controls/Editor/DocumentHighlighter.cs": {
+    "mtime": 1797780288.5090218,
+    "seen": 1797802229.9501824,
+    "ast_hash": "ecfa7c93d190af01af93d246537176a4",
+    "semantic_hash": "ecfa7c93d190af01af93d246537176a4"
+  },
+  "src/NetStar.Avalonia/Controls/Editor/DocumentPreviewControl.cs": {
+    "mtime": 1797780288.5530217,
+    "seen": 1797802229.9502118,
+    "ast_hash": "260b9e63ee21d7a22f95b063e956961c",
+    "semantic_hash": "260b9e63ee21d7a22f95b063e956961c"
+  },
+  "src/NetStar.Avalonia/Controls/Editor/DocumentSignatureHelpController.cs": {
+    "mtime": 1797780297.5420303,
+    "seen": 1797802229.9502409,
+    "ast_hash": "5db9a6814fe2731b5fe3e92f815aa3b9",
+    "semantic_hash": "5db9a6814fe2731b5fe3e92f815aa3b9"
+  },
+  "src/NetStar.Avalonia/Controls/Editor/EditorHostControl.axaml.cs": {
+    "mtime": 1797798067.4031909,
+    "seen": 1797802229.9502695,
+    "ast_hash": "9414aa4463449a2b5aab4486ea38fccd",
+    "semantic_hash": "9414aa4463449a2b5aab4486ea38fccd"
+  },
+  "src/NetStar.Avalonia/Controls/Editor/MinimapControl.cs": {
+    "mtime": 1797781301.2322075,
+    "seen": 1797802229.9502978,
+    "ast_hash": "32146ffed55a4f46034a1e783a249da0",
+    "semantic_hash": "32146ffed55a4f46034a1e783a249da0"
+  },
+  "src/NetStar.Avalonia/Controls/ExplorerNodeViewModel.cs": {
+    "mtime": 1797778526.8157535,
+    "seen": 1797802229.9503264,
+    "ast_hash": "30a0cb81ac0ff6ec34a826daeaeb4e9c",
+    "semantic_hash": "30a0cb81ac0ff6ec34a826daeaeb4e9c"
+  },
+  "src/NetStar.Avalonia/Controls/SolutionExplorerControl.axaml.cs": {
+    "mtime": 1797780816.3060865,
+    "seen": 1797802229.9503534,
+    "ast_hash": "5364970ab85750c2ddf855535c83767c",
+    "semantic_hash": "5364970ab85750c2ddf855535c83767c"
+  },
+  "src/NetStar.Avalonia/Controls/TerminalControl.axaml.cs": {
+    "mtime": 1797778526.8157535,
+    "seen": 1797802229.9503794,
+    "ast_hash": "23f0258c79df862fcb2b77dec93f494e",
+    "semantic_hash": "23f0258c79df862fcb2b77dec93f494e"
+  },
+  "src/NetStar.Avalonia/Controls/TerminalViewControl.cs": {
+    "mtime": 1797796576.8443356,
+    "seen": 1797802229.9504054,
+    "ast_hash": "a6cc6b37f9f8033f13fce41db05377bd",
+    "semantic_hash": "a6cc6b37f9f8033f13fce41db05377bd"
+  },
+  "src/NetStar.Avalonia/Docking/DockHostControl.axaml.cs": {
+    "mtime": 1797778526.816408,
+    "seen": 1797802229.9504316,
+    "ast_hash": "a09ab3cbd24c3b00c8c11b60491400e7",
+    "semantic_hash": "a09ab3cbd24c3b00c8c11b60491400e7"
+  },
+  "src/NetStar.Avalonia/Docking/FloatingDockWindow.axaml.cs": {
+    "mtime": 1797778526.816408,
+    "seen": 1797802229.9504583,
+    "ast_hash": "9f634b340d4ca30199a0bf9bc4d1e711",
+    "semantic_hash": "9f634b340d4ca30199a0bf9bc4d1e711"
+  },
+  "src/NetStar.Avalonia/Localization/Loc.cs": {
+    "mtime": 1797778526.816408,
+    "seen": 1797802229.9504845,
+    "ast_hash": "54cc03c90b7388d94194b00a46a6ddac",
+    "semantic_hash": "54cc03c90b7388d94194b00a46a6ddac"
+  },
+  "src/NetStar.Avalonia/NetStar.Avalonia.csproj": {
+    "mtime": 1797779913.0135746,
+    "seen": 1797802229.9505105,
+    "ast_hash": "6f9c77deef317e435d63ea06b97825ff",
+    "semantic_hash": "6f9c77deef317e435d63ea06b97825ff"
+  },
+  "src/NetStar.Avalonia/Themes/AvaloniaThemeApplier.cs": {
+    "mtime": 1797778526.816408,
+    "seen": 1797802229.9505346,
+    "ast_hash": "ba3ddcaa409af3e888d50e0f89ee874e",
+    "semantic_hash": "ba3ddcaa409af3e888d50e0f89ee874e"
+  },
+  "src/NetStar.Avalonia/Views/AttachProcessWindow.cs": {
+    "mtime": 1797798273.339133,
+    "seen": 1797802229.9505608,
+    "ast_hash": "5465fca9ae6ee6a5dc259d7298542515",
+    "semantic_hash": "5465fca9ae6ee6a5dc259d7298542515"
+  },
+  "src/NetStar.Avalonia/Views/DebugObjectInspectorWindow.cs": {
+    "mtime": 1797799451.6321106,
+    "seen": 1797802229.9505863,
+    "ast_hash": "978009d2cea5cd677c28cf080e67c5eb",
+    "semantic_hash": "978009d2cea5cd677c28cf080e67c5eb"
+  },
+  "src/NetStar.Avalonia/Views/MainWindow.axaml.cs": {
+    "mtime": 1797800402.4565585,
+    "seen": 1797802229.950612,
+    "ast_hash": "e5def2a7bc489c7f16d1d37a23a8da36",
+    "semantic_hash": "e5def2a7bc489c7f16d1d37a23a8da36"
+  },
+  "src/NetStar.Avalonia/Views/PreferencesWindow.axaml.cs": {
+    "mtime": 1797778526.8168085,
+    "seen": 1797802229.9506378,
+    "ast_hash": "18f6dca3aff9b134413943bea569a692",
+    "semantic_hash": "18f6dca3aff9b134413943bea569a692"
+  },
+  "src/NetStar.Avalonia/Views/SplashWindow.axaml.cs": {
+    "mtime": 1797778526.8168085,
+    "seen": 1797802229.9506636,
+    "ast_hash": "163cb4b32dfb4f463b13940ef46e2fc9",
+    "semantic_hash": "163cb4b32dfb4f463b13940ef46e2fc9"
+  },
+  "src/NetStar.Avalonia/Views/WelcomeWindow.axaml.cs": {
+    "mtime": 1797778526.8168085,
+    "seen": 1797802229.9506896,
+    "ast_hash": "ee4db0e863eb90a236a13144ca796526",
+    "semantic_hash": "ee4db0e863eb90a236a13144ca796526"
+  },
+  "src/NetStar.Core/Caching/CacheService.cs": {
+    "mtime": 1797778526.8168085,
+    "seen": 1797802229.950715,
+    "ast_hash": "a194739581db4cc476d17ec18e9ae7cc",
+    "semantic_hash": "a194739581db4cc476d17ec18e9ae7cc"
+  },
+  "src/NetStar.Core/Caching/ClearCacheCommand.cs": {
+    "mtime": 1797778526.817175,
+    "seen": 1797802229.9507496,
+    "ast_hash": "382a47c2f41bd84d9616403bdcd0fd8d",
+    "semantic_hash": "382a47c2f41bd84d9616403bdcd0fd8d"
+  },
+  "src/NetStar.Core/Commands/CommandService.cs": {
+    "mtime": 1797778526.817175,
+    "seen": 1797802229.950776,
+    "ast_hash": "38baf78bd4286e2a9edebb2ecc84447d",
+    "semantic_hash": "38baf78bd4286e2a9edebb2ecc84447d"
+  },
+  "src/NetStar.Core/Commands/UiScaleCommand.cs": {
+    "mtime": 1797778526.8172603,
+    "seen": 1797802229.9508023,
+    "ast_hash": "fb279f65f1b8e95e6c0c788638895d85",
+    "semantic_hash": "fb279f65f1b8e95e6c0c788638895d85"
+  },
+  "src/NetStar.Core/Docking/DockLayoutService.cs": {
+    "mtime": 1797798293.3872344,
+    "seen": 1797802229.9508283,
+    "ast_hash": "2bd7774b8c195ffdc1985ed916d0ab0c",
+    "semantic_hash": "2bd7774b8c195ffdc1985ed916d0ab0c"
+  },
+  "src/NetStar.Core/Docking/DockTree.cs": {
+    "mtime": 1797778526.8174403,
+    "seen": 1797802229.950854,
+    "ast_hash": "9f4777a0aafd035eed057162ca6f911a",
+    "semantic_hash": "9f4777a0aafd035eed057162ca6f911a"
+  },
+  "src/NetStar.Core/Editor/FileFormatDetector.cs": {
+    "mtime": 1797780213.482057,
+    "seen": 1797802229.9508798,
+    "ast_hash": "13d994f0f2b6ee55b484041f7a16275d",
+    "semantic_hash": "13d994f0f2b6ee55b484041f7a16275d"
+  },
+  "src/NetStar.Core/Editor/HighlightSpanMerger.cs": {
+    "mtime": 1797778526.8174403,
+    "seen": 1797802229.9509053,
+    "ast_hash": "39af7b6fc58a9ca2c393cd58a0f96f67",
+    "semantic_hash": "39af7b6fc58a9ca2c393cd58a0f96f67"
+  },
+  "src/NetStar.Core/Editor/LanguageProviderRegistry.cs": {
+    "mtime": 1797780366.5305135,
+    "seen": 1797802229.9509306,
+    "ast_hash": "888339fff28231399758e71e326d7020",
+    "semantic_hash": "888339fff28231399758e71e326d7020"
+  },
+  "src/NetStar.Core/Editor/PieceTable.cs": {
+    "mtime": 1797778526.8175442,
+    "seen": 1797802229.9509566,
+    "ast_hash": "a89484393b51c4ce3de204a6d4411ef7",
+    "semantic_hash": "a89484393b51c4ce3de204a6d4411ef7"
+  },
+  "src/NetStar.Core/Editor/TextDocument.cs": {
+    "mtime": 1797780213.5250568,
+    "seen": 1797802229.950982,
+    "ast_hash": "e483c543989cd400ae2d8f76f71f7b46",
+    "semantic_hash": "e483c543989cd400ae2d8f76f71f7b46"
+  },
+  "src/NetStar.Core/Explorer/ExplorerService.cs": {
+    "mtime": 1797778526.8175442,
+    "seen": 1797802229.9510076,
+    "ast_hash": "387a3768e90b3aea64063b9773c35e01",
+    "semantic_hash": "387a3768e90b3aea64063b9773c35e01"
+  },
+  "src/NetStar.Core/Explorer/FileSystemExplorerProvider.cs": {
+    "mtime": 1797778526.817746,
+    "seen": 1797802229.9510336,
+    "ast_hash": "1836d63178bbd986b2651c88f56c4786",
+    "semantic_hash": "1836d63178bbd986b2651c88f56c4786"
+  },
+  "src/NetStar.Core/Explorer/FileSystemExplorerWatcher.cs": {
+    "mtime": 1797778526.817746,
+    "seen": 1797802229.9510589,
+    "ast_hash": "ca8ae7198b15b6f13f45f5648f97cafe",
+    "semantic_hash": "ca8ae7198b15b6f13f45f5648f97cafe"
+  },
+  "src/NetStar.Core/Launch/LaunchCommands.cs": {
+    "mtime": 1797778526.817746,
+    "seen": 1797802229.9510844,
+    "ast_hash": "cdf2877bfa49b1720dda9ccc0f6beed2",
+    "semantic_hash": "cdf2877bfa49b1720dda9ccc0f6beed2"
+  },
+  "src/NetStar.Core/Launch/LaunchService.cs": {
+    "mtime": 1797778526.8178797,
+    "seen": 1797802229.9511101,
+    "ast_hash": "e690577e9e07a04f8d40fad15feba9e0",
+    "semantic_hash": "e690577e9e07a04f8d40fad15feba9e0"
+  },
+  "src/NetStar.Core/Localization/BuiltInLocalizations.cs": {
+    "mtime": 1797797813.5373716,
+    "seen": 1797802229.951136,
+    "ast_hash": "7db136dd1178232c01ab96ebcdff7207",
+    "semantic_hash": "7db136dd1178232c01ab96ebcdff7207"
+  },
+  "src/NetStar.Core/Localization/LocalizationService.cs": {
+    "mtime": 1797778526.818014,
+    "seen": 1797802229.9511616,
+    "ast_hash": "33f59e68388dd911069eec08fe25ed61",
+    "semantic_hash": "33f59e68388dd911069eec08fe25ed61"
+  },
+  "src/NetStar.Core/NetStar.Core.csproj": {
+    "mtime": 1797779913.0065749,
+    "seen": 1797802229.951187,
+    "ast_hash": "53bb0ef4d6f703d2ad4361094edb0645",
+    "semantic_hash": "53bb0ef4d6f703d2ad4361094edb0645"
+  },
+  "src/NetStar.Core/Plugins/PluginLoadContext.cs": {
+    "mtime": 1797778526.818014,
+    "seen": 1797802229.9512107,
+    "ast_hash": "4d53cd84588653de600b35d952371e36",
+    "semantic_hash": "4d53cd84588653de600b35d952371e36"
+  },
+  "src/NetStar.Core/Plugins/PluginLoader.cs": {
+    "mtime": 1797778526.8181474,
+    "seen": 1797802229.9512362,
+    "ast_hash": "37f8b003df3316e293adf15838626ff3",
+    "semantic_hash": "37f8b003df3316e293adf15838626ff3"
+  },
+  "src/NetStar.Core/Settings/UiSettingsService.cs": {
+    "mtime": 1797781824.1682453,
+    "seen": 1797802229.9512622,
+    "ast_hash": "8e31ebfaae33c6b0926dd754bbde284e",
+    "semantic_hash": "8e31ebfaae33c6b0926dd754bbde284e"
+  },
+  "src/NetStar.Core/Tasks/BackgroundTaskService.cs": {
+    "mtime": 1797778526.8181474,
+    "seen": 1797802229.9512882,
+    "ast_hash": "6d2924a229a5e03e1700ba898dabedbb",
+    "semantic_hash": "6d2924a229a5e03e1700ba898dabedbb"
+  },
+  "src/NetStar.Core/Terminal/PtyProcess.cs": {
+    "mtime": 1797778526.8181474,
+    "seen": 1797802229.9513137,
+    "ast_hash": "72218ec8e00c3887021d62fbe7aeea80",
+    "semantic_hash": "72218ec8e00c3887021d62fbe7aeea80"
+  },
+  "src/NetStar.Core/Terminal/TerminalScreenBuffer.cs": {
+    "mtime": 1797796576.8333354,
+    "seen": 1797802229.9513397,
+    "ast_hash": "c420d6a4e69865142bbb431d94dd9cd9",
+    "semantic_hash": "c420d6a4e69865142bbb431d94dd9cd9"
+  },
+  "src/NetStar.Core/Terminal/TerminalSession.cs": {
+    "mtime": 1797778526.8183835,
+    "seen": 1797802229.9513655,
+    "ast_hash": "112baad2b0e959e0e154b31896ce27db",
+    "semantic_hash": "112baad2b0e959e0e154b31896ce27db"
+  },
+  "src/NetStar.Core/Themes/BuiltInThemes.cs": {
+    "mtime": 1797797813.5283718,
+    "seen": 1797802229.9513912,
+    "ast_hash": "e9963a70aaf720743c0aa782a429a2f1",
+    "semantic_hash": "e9963a70aaf720743c0aa782a429a2f1"
+  },
+  "src/NetStar.Core/Themes/ThemeService.cs": {
+    "mtime": 1797781434.788995,
+    "seen": 1797802229.951419,
+    "ast_hash": "64132f169f32352423e142e2dfd8f362",
+    "semantic_hash": "64132f169f32352423e142e2dfd8f362"
+  },
+  "src/NetStar.Core/Workspace/RecentSolutionsService.cs": {
+    "mtime": 1797778526.8185754,
+    "seen": 1797802229.9514482,
+    "ast_hash": "44a8a7e7bf61d3537008fdb78e6213b2",
+    "semantic_hash": "44a8a7e7bf61d3537008fdb78e6213b2"
+  },
+  "src/NetStar.Core/Workspace/StartupResult.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.951474,
+    "ast_hash": "f10df990c80f4313bc76cd116b87ff07",
+    "semantic_hash": "f10df990c80f4313bc76cd116b87ff07"
+  },
+  "src/NetStar.Core/Workspace/WorkspaceContext.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.951499,
+    "ast_hash": "c6e799f006eb0d2f37b9323bb6cc6ecf",
+    "semantic_hash": "c6e799f006eb0d2f37b9323bb6cc6ecf"
+  },
+  "src/NetStar.Desktop/NetStar.Desktop.csproj": {
+    "mtime": 1797795797.4377484,
+    "seen": 1797802229.951524,
+    "ast_hash": "b4d2d8fdc6f80123e4162e172531ad58",
+    "semantic_hash": "b4d2d8fdc6f80123e4162e172531ad58"
+  },
+  "src/NetStar.Desktop/Program.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9515476,
+    "ast_hash": "275d15a53f83f70d9d1ed176cac78a19",
+    "semantic_hash": "275d15a53f83f70d9d1ed176cac78a19"
+  },
+  "src/NetStar.Sdk/IBackgroundTaskService.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9515707,
+    "ast_hash": "1e025fc00f8eb372ccadc22a6e10013b",
+    "semantic_hash": "1e025fc00f8eb372ccadc22a6e10013b"
+  },
+  "src/NetStar.Sdk/ICallHierarchyProvider.cs": {
+    "mtime": 1797797798.84634,
+    "seen": 1797802229.9515936,
+    "ast_hash": "18de316849e1108166b7e19cadaf1cc7",
+    "semantic_hash": "18de316849e1108166b7e19cadaf1cc7"
+  },
+  "src/NetStar.Sdk/IDebugProvider.cs": {
+    "mtime": 1797797798.8373399,
+    "seen": 1797802229.9516168,
+    "ast_hash": "2533ca8ea5a79083968e5b96e1e48dd2",
+    "semantic_hash": "2533ca8ea5a79083968e5b96e1e48dd2"
+  },
+  "src/NetStar.Sdk/IDocument.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9516394,
+    "ast_hash": "3100bd1d8c3cca686fda27a8f96193a0",
+    "semantic_hash": "3100bd1d8c3cca686fda27a8f96193a0"
+  },
+  "src/NetStar.Sdk/IDocumentPreviewProvider.cs": {
+    "mtime": 1797780195.9941008,
+    "seen": 1797802229.951662,
+    "ast_hash": "4d6b7df4584da384662d5ed36248f64b",
+    "semantic_hash": "4d6b7df4584da384662d5ed36248f64b"
+  },
+  "src/NetStar.Sdk/IExplorerProvider.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9516854,
+    "ast_hash": "1393213445c457b8b85b4e8ebde857e6",
+    "semantic_hash": "1393213445c457b8b85b4e8ebde857e6"
+  },
+  "src/NetStar.Sdk/IIdeCommand.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.951708,
+    "ast_hash": "e643427f5f0d6693ea17653e45e1220f",
+    "semantic_hash": "e643427f5f0d6693ea17653e45e1220f"
+  },
+  "src/NetStar.Sdk/ILanguageProvider.cs": {
+    "mtime": 1797797798.86234,
+    "seen": 1797802229.9517312,
+    "ast_hash": "bc425da2da25d7362f9080c8d6ef2c8a",
+    "semantic_hash": "bc425da2da25d7362f9080c8d6ef2c8a"
+  },
+  "src/NetStar.Sdk/ILaunchProvider.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9517596,
+    "ast_hash": "c8b440ff018d65bc03c559b16aa544d6",
+    "semantic_hash": "c8b440ff018d65bc03c559b16aa544d6"
+  },
+  "src/NetStar.Sdk/ILocalizationService.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9517832,
+    "ast_hash": "6a0b40799d27846a1e1859b0458cd3ca",
+    "semantic_hash": "6a0b40799d27846a1e1859b0458cd3ca"
+  },
+  "src/NetStar.Sdk/IPlugin.cs": {
+    "mtime": 1797797798.8543398,
+    "seen": 1797802229.951806,
+    "ast_hash": "05165eb2b98ff983f61f32a0463bb230",
+    "semantic_hash": "05165eb2b98ff983f61f32a0463bb230"
+  },
+  "src/NetStar.Sdk/IPluginCache.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9518292,
+    "ast_hash": "d7058da1ec5d5c74c8a3cb4c12677ae0",
+    "semantic_hash": "d7058da1ec5d5c74c8a3cb4c12677ae0"
+  },
+  "src/NetStar.Sdk/IThemeService.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9518528,
+    "ast_hash": "fa93c4f447b717a0f29e7eb1d2626275",
+    "semantic_hash": "fa93c4f447b717a0f29e7eb1d2626275"
+  },
+  "src/NetStar.Sdk/IWorkspaceContext.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.951876,
+    "ast_hash": "4c49e5712433d10e2a529a3d16e8d48a",
+    "semantic_hash": "4c49e5712433d10e2a529a3d16e8d48a"
+  },
+  "src/NetStar.Sdk/NetStar.Sdk.csproj": {
+    "mtime": 1797779912.999069,
+    "seen": 1797802229.9518986,
+    "ast_hash": "c65eac46b19b615f167818a1c9e9add0",
+    "semantic_hash": "c65eac46b19b615f167818a1c9e9add0"
+  },
+  "tests/NetStar.Tests/BackgroundTaskServiceTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.951922,
+    "ast_hash": "57eac69e83e439338d22682d38e78f1c",
+    "semantic_hash": "57eac69e83e439338d22682d38e78f1c"
+  },
+  "tests/NetStar.Tests/BreakpointStoreTests.cs": {
+    "mtime": 1797797867.5765052,
+    "seen": 1797802229.9519455,
+    "ast_hash": "20424b64cd4cd838098551e2631a3382",
+    "semantic_hash": "20424b64cd4cd838098551e2631a3382"
+  },
+  "tests/NetStar.Tests/CSharpCallHierarchyProviderTests.cs": {
+    "mtime": 1797798212.3718345,
+    "seen": 1797802229.9519687,
+    "ast_hash": "48c15e2b98a8ff5fe6936797ef00b96d",
+    "semantic_hash": "48c15e2b98a8ff5fe6936797ef00b96d"
+  },
+  "tests/NetStar.Tests/CSharpCodeActionProviderTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9519916,
+    "ast_hash": "1c635e697061e0a59d2a195de6b3c8c3",
+    "semantic_hash": "1c635e697061e0a59d2a195de6b3c8c3"
+  },
+  "tests/NetStar.Tests/CSharpCompletionProviderTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9520144,
+    "ast_hash": "8ecd60d20c9601621c0fc6955fc3f07d",
+    "semantic_hash": "8ecd60d20c9601621c0fc6955fc3f07d"
+  },
+  "tests/NetStar.Tests/CSharpDiagnosticProviderTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9520373,
+    "ast_hash": "95c66915ee187eb18a404d9a357c04e9",
+    "semantic_hash": "95c66915ee187eb18a404d9a357c04e9"
+  },
+  "tests/NetStar.Tests/CSharpHighlightingTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.95206,
+    "ast_hash": "6894375e51661312b2423b27b348d51a",
+    "semantic_hash": "6894375e51661312b2423b27b348d51a"
+  },
+  "tests/NetStar.Tests/CSharpInlayHintProviderTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9520829,
+    "ast_hash": "5a78efe313ad050d9796a48848f16f1d",
+    "semantic_hash": "5a78efe313ad050d9796a48848f16f1d"
+  },
+  "tests/NetStar.Tests/CSharpSignatureHelpProviderTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.952106,
+    "ast_hash": "db8d05f4787bc560e1031cc11d45f1c0",
+    "semantic_hash": "db8d05f4787bc560e1031cc11d45f1c0"
+  },
+  "tests/NetStar.Tests/CSharpSolutionAnalysisTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9521291,
+    "ast_hash": "c394cb19554c787d6f52d57f6dcee1f5",
+    "semantic_hash": "c394cb19554c787d6f52d57f6dcee1f5"
+  },
+  "tests/NetStar.Tests/DapTransportTests.cs": {
+    "mtime": 1797797978.4178522,
+    "seen": 1797802229.9521518,
+    "ast_hash": "c258bf037c7ce3a76302f45951848715",
+    "semantic_hash": "c258bf037c7ce3a76302f45951848715"
+  },
+  "tests/NetStar.Tests/DebugServiceTests.cs": {
+    "mtime": 1797797867.6415055,
+    "seen": 1797802229.9521747,
+    "ast_hash": "20b307e022a73305c187535ea21a747f",
+    "semantic_hash": "20b307e022a73305c187535ea21a747f"
+  },
+  "tests/NetStar.Tests/DockLayoutServiceTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.952197,
+    "ast_hash": "8cd2f7983adda6d0691756a67fce1656",
+    "semantic_hash": "8cd2f7983adda6d0691756a67fce1656"
+  },
+  "tests/NetStar.Tests/DotNetLaunchProviderTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.95222,
+    "ast_hash": "751b52f344db0e859ebf42da57120cb5",
+    "semantic_hash": "751b52f344db0e859ebf42da57120cb5"
+  },
+  "tests/NetStar.Tests/ExplorerServiceTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9522424,
+    "ast_hash": "b88a78281ebeb207ba06041bb727cabe",
+    "semantic_hash": "b88a78281ebeb207ba06041bb727cabe"
+  },
+  "tests/NetStar.Tests/FileSystemExplorerWatcherTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9522653,
+    "ast_hash": "0a41b0dda4bc0ebfed025c25f800245a",
+    "semantic_hash": "0a41b0dda4bc0ebfed025c25f800245a"
+  },
+  "tests/NetStar.Tests/FormatPluginsTests.cs": {
+    "mtime": 1797780353.3993108,
+    "seen": 1797802229.9522877,
+    "ast_hash": "a7b04a3f2980cbfafa5d619e6b99c6c6",
+    "semantic_hash": "a7b04a3f2980cbfafa5d619e6b99c6c6"
+  },
+  "tests/NetStar.Tests/HighlightSpanMergerTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9523106,
+    "ast_hash": "923e538fb57d21ca99617c0970f09e7e",
+    "semantic_hash": "923e538fb57d21ca99617c0970f09e7e"
+  },
+  "tests/NetStar.Tests/LaunchServiceTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9523356,
+    "ast_hash": "7d6450960d4b3945319b325b232c1bf7",
+    "semantic_hash": "7d6450960d4b3945319b325b232c1bf7"
+  },
+  "tests/NetStar.Tests/LaunchSettingsParserTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9523587,
+    "ast_hash": "29b0f90d55879624607eda01b6db4076",
+    "semantic_hash": "29b0f90d55879624607eda01b6db4076"
+  },
+  "tests/NetStar.Tests/LocalizationServiceTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9523814,
+    "ast_hash": "c02a49a54be03998afcad157273304fe",
+    "semantic_hash": "c02a49a54be03998afcad157273304fe"
+  },
+  "tests/NetStar.Tests/NetCoreDbgLocatorTests.cs": {
+    "mtime": 1797797964.1228025,
+    "seen": 1797802229.9524045,
+    "ast_hash": "5869b1062d8ba64dd10a2c1ff4ec1404",
+    "semantic_hash": "5869b1062d8ba64dd10a2c1ff4ec1404"
+  },
+  "tests/NetStar.Tests/NetStar.Tests.csproj": {
+    "mtime": 1797780305.1600392,
+    "seen": 1797802229.9524295,
+    "ast_hash": "a92a9c7dc5f6dd77c2f07b49d11f5804",
+    "semantic_hash": "a92a9c7dc5f6dd77c2f07b49d11f5804"
+  },
+  "tests/NetStar.Tests/PieceTableTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.952454,
+    "ast_hash": "c56fb6196836f6fc883e49c28b9ca4a0",
+    "semantic_hash": "c56fb6196836f6fc883e49c28b9ca4a0"
+  },
+  "tests/NetStar.Tests/PluginLoaderTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.952477,
+    "ast_hash": "74109b894f1663dd4af7865a6a039601",
+    "semantic_hash": "74109b894f1663dd4af7865a6a039601"
+  },
+  "tests/NetStar.Tests/ProjectAssetsReferenceLoaderTests.cs": {
+    "mtime": 1797780608.840381,
+    "seen": 1797802229.9524992,
+    "ast_hash": "5d42f97798dc26942117b08db12cad82",
+    "semantic_hash": "5d42f97798dc26942117b08db12cad82"
+  },
+  "tests/NetStar.Tests/RecentSolutionsServiceTests.cs": {
+    "mtime": 1797778526.8186715,
+    "seen": 1797802229.9525223,
+    "ast_hash": "d936e7207fe4e51de880999818ee8b3b",
+    "semantic_hash": "d936e7207fe4e51de880999818ee8b3b"
+  },
+  "tests/NetStar.Tests/StackTraceParserTests.cs": {
+    "mtime": 1797797867.6295054,
+    "seen": 1797802229.9525447,
+    "ast_hash": "7b3549008798c822e5354ac65484e0a1",
+    "semantic_hash": "7b3549008798c822e5354ac65484e0a1"
+  },
+  "tests/NetStar.Tests/TerminalScreenBufferTests.cs": {
+    "mtime": 1797796576.8713357,
+    "seen": 1797802229.9525676,
+    "ast_hash": "30bae4e7eeabc6f680ec6644a5e88f24",
+    "semantic_hash": "30bae4e7eeabc6f680ec6644a5e88f24"
+  },
+  "tests/NetStar.Tests/TerminalSessionTests.cs": {
+    "mtime": 1797778526.8196206,
+    "seen": 1797802229.9525898,
+    "ast_hash": "3c7a55c02f7dce6463c8a94e484c40f1",
+    "semantic_hash": "3c7a55c02f7dce6463c8a94e484c40f1"
+  },
+  "tests/NetStar.Tests/TextDocumentTests.cs": {
+    "mtime": 1797778526.8196206,
+    "seen": 1797802229.9526126,
+    "ast_hash": "edcee899e62fa10d99df83b000ad01d0",
+    "semantic_hash": "edcee899e62fa10d99df83b000ad01d0"
+  },
+  "tests/NetStar.Tests/ThemeServiceTests.cs": {
+    "mtime": 1797781434.806995,
+    "seen": 1797802229.9526353,
+    "ast_hash": "00c3f2ce6d2136a7c321973a9c945137",
+    "semantic_hash": "00c3f2ce6d2136a7c321973a9c945137"
+  },
+  "tests/NetStar.Tests/UiSettingsServiceTests.cs": {
+    "mtime": 1797781831.441287,
+    "seen": 1797802229.9526577,
+    "ast_hash": "584780c7dfe8a6a8899a28be7b468f2c",
+    "semantic_hash": "584780c7dfe8a6a8899a28be7b468f2c"
+  },
+  "tests/NetStar.Tests/WatchStoreTests.cs": {
+    "mtime": 1797797867.5965054,
+    "seen": 1797802229.95268,
+    "ast_hash": "111dec35123b3ef910fba6bf7f058238",
+    "semantic_hash": "111dec35123b3ef910fba6bf7f058238"
+  },
+  "tools/NetStar.Packager/NetStar.Packager.csproj": {
+    "mtime": 1797779913.0325732,
+    "seen": 1797802229.952703,
+    "ast_hash": "57f90bd5fd8567a2bd7e7cff73db5371",
+    "semantic_hash": "57f90bd5fd8567a2bd7e7cff73db5371"
+  },
+  "tools/NetStar.Packager/Program.cs": {
+    "mtime": 1797778526.8196206,
+    "seen": 1797802229.9527256,
+    "ast_hash": "c9f4cc66ed94dbf18c29de8f29d76761",
+    "semantic_hash": "c9f4cc66ed94dbf18c29de8f29d76761"
+  }
+}
