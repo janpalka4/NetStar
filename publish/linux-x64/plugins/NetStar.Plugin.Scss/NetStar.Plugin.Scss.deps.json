@@ -1,0 +1,39 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v11.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v11.0": {
+      "NetStar.Plugin.Scss/1.0.0": {
+        "dependencies": {
+          "NetStar.Sdk": "1.0.0"
+        },
+        "runtime": {
+          "NetStar.Plugin.Scss.dll": {}
+        }
+      },
+      "NetStar.Sdk/1.0.0": {
+        "runtime": {
+          "NetStar.Sdk.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "NetStar.Plugin.Scss/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "NetStar.Sdk/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

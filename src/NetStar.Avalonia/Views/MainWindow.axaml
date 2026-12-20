@@ -61,10 +61,37 @@
             </MenuItem>
             <MenuItem x:Name="MenuBuild" Header="Build">
               <MenuItem x:Name="MenuBuildSolution" Header="Build Solution" InputGesture="Ctrl+Shift+B" Click="OnBuildClicked" />
-              <MenuItem x:Name="MenuBuildRun" Header="Run" InputGesture="F5" Click="OnRunClicked" />
+              <MenuItem x:Name="MenuBuildRun" Header="Run Without Debugging" InputGesture="Ctrl+F5" Click="OnRunClicked" />
               <MenuItem x:Name="MenuBuildStop" Header="Stop" InputGesture="Shift+F5" Click="OnStopClicked" />
               <Separator />
               <MenuItem x:Name="MenuBuildRefreshProfiles" Header="Refresh Launch Profiles" Click="OnRefreshLaunchProfilesClicked" />
+            </MenuItem>
+            <MenuItem x:Name="MenuDebug" Header="Debug">
+              <MenuItem x:Name="MenuDebugStart" Header="Start Debugging / Continue" InputGesture="F5" Click="OnDebugStartClicked" />
+              <MenuItem x:Name="MenuDebugStartWithout" Header="Start Without Debugging" InputGesture="Ctrl+F5" Click="OnRunClicked" />
+              <MenuItem x:Name="MenuDebugPause" Header="Pause" Click="OnDebugPauseClicked" />
+              <MenuItem x:Name="MenuDebugStop" Header="Stop Debugging" InputGesture="Shift+F5" Click="OnDebugStopClicked" />
+              <MenuItem x:Name="MenuDebugRestart" Header="Restart" InputGesture="Ctrl+Shift+F5" Click="OnDebugRestartClicked" />
+              <Separator />
+              <MenuItem x:Name="MenuDebugStepOver" Header="Step Over" InputGesture="F10" Click="OnDebugStepOverClicked" />
+              <MenuItem x:Name="MenuDebugStepInto" Header="Step Into" InputGesture="F11" Click="OnDebugStepIntoClicked" />
+              <MenuItem x:Name="MenuDebugStepOut" Header="Step Out" InputGesture="Shift+F11" Click="OnDebugStepOutClicked" />
+              <MenuItem x:Name="MenuDebugRunToCursor" Header="Run to Cursor" InputGesture="Ctrl+F10" Click="OnDebugRunToCursorClicked" />
+              <Separator />
+              <MenuItem x:Name="MenuDebugAttach" Header="Attach to Process..." InputGesture="Ctrl+Alt+P" Click="OnDebugAttachClicked" />
+              <Separator />
+              <MenuItem x:Name="MenuDebugToggleBp" Header="Toggle Breakpoint" InputGesture="F9" Click="OnDebugToggleBreakpointClicked" />
+              <MenuItem x:Name="MenuDebugClearBps" Header="Delete All Breakpoints" InputGesture="Ctrl+Shift+F9" Click="OnDebugClearBreakpointsClicked" />
+              <Separator />
+              <MenuItem Header="Call Stack" Click="OnToggleCallStackClicked" />
+              <MenuItem Header="Locals" Click="OnToggleVariablesClicked" />
+              <MenuItem Header="Watch" Click="OnToggleWatchClicked" />
+              <MenuItem Header="Immediate" Click="OnToggleImmediateClicked" />
+              <MenuItem Header="Breakpoints" Click="OnToggleBreakpointsClicked" />
+              <MenuItem Header="Modules" Click="OnToggleModulesClicked" />
+              <Separator />
+              <MenuItem Header="Stack Trace Explorer" Click="OnToggleStackTraceClicked" />
+              <MenuItem Header="Call Hierarchy" InputGesture="Ctrl+K" Click="OnShowCallHierarchyClicked" />
             </MenuItem>
             <MenuItem x:Name="MenuEditor" Header="Editor">
               <MenuItem x:Name="MenuEditorPreferences" Header="Preferences" Click="OnPreferencesClicked" />
@@ -142,6 +169,156 @@
                 <TextBlock x:Name="RunButtonText" Text="Run" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="DebugButton"
+                    Classes="secondary"
+                    Height="26"
+                    Padding="9,2"
+                    FontSize="11.5"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="Start Debugging (F5)"
+                    Click="OnDebugStartClicked">
+              <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                <Ellipse Width="7" Height="7" Fill="{DynamicResource Token.Diagnostic.Error}" VerticalAlignment="Center" />
+                <TextBlock Text="Debug" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <StackPanel x:Name="DebugActiveToolbar"
+                        Orientation="Horizontal"
+                        Spacing="2"
+                        Margin="6,0,0,0"
+                        VerticalAlignment="Center"
+                        IsVisible="False">
+              <Border Width="1"
+                      Height="18"
+                      Background="{DynamicResource Theme.Border}"
+                      Margin="0,0,4,0"
+                      VerticalAlignment="Center" />
+              <Button x:Name="DebugPauseContinueButton"
+                      Classes="ghost"
+                      Width="26"
+                      Height="26"
+                      Padding="0"
+                      VerticalAlignment="Center"
+                      HorizontalContentAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      ToolTip.Tip="Pause"
+                      Click="OnDebugPauseOrContinueClicked">
+                <Panel Width="14" Height="14">
+                  <Path x:Name="DebugPauseIcon"
+                        Data="M4 2.5 H6.5 V13.5 H4 Z M9.5 2.5 H12 V13.5 H9.5 Z"
+                        Fill="{DynamicResource Token.Diagnostic.Info}"
+                        Width="12"
+                        Height="12"
+                        Stretch="Uniform"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+                  <Path x:Name="DebugContinueIcon"
+                        Data="M3.5 2 L13 8 L3.5 14 Z"
+                        Fill="{DynamicResource Token.Syntax.String}"
+                        Width="11"
+                        Height="11"
+                        Stretch="Uniform"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        IsVisible="False" />
+                </Panel>
+              </Button>
+              <Button Classes="ghost"
+                      Width="26"
+                      Height="26"
+                      Padding="0"
+                      VerticalAlignment="Center"
+                      HorizontalContentAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      ToolTip.Tip="Step Over (F10)"
+                      Click="OnDebugStepOverClicked">
+                <Canvas Width="16" Height="16">
+                  <Path Data="M2.5 9.5 C4.5 3.5, 11.5 3.5, 13.5 9"
+                        Stroke="{DynamicResource Token.Diagnostic.Info}"
+                        StrokeThickness="1.5"
+                        StrokeLineCap="Round"
+                        Fill="Transparent" />
+                  <Path Data="M10.5 8.2 L13.7 9.3 L13.1 5.9"
+                        Stroke="{DynamicResource Token.Diagnostic.Info}"
+                        StrokeThickness="1.5"
+                        StrokeLineCap="Round"
+                        StrokeJoin="Round"
+                        Fill="Transparent" />
+                  <Ellipse Canvas.Left="6.2" Canvas.Top="11.2" Width="3.6" Height="3.6" Fill="{DynamicResource Token.Diagnostic.Info}" />
+                </Canvas>
+              </Button>
+              <Button Classes="ghost"
+                      Width="26"
+                      Height="26"
+                      Padding="0"
+                      VerticalAlignment="Center"
+                      HorizontalContentAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      ToolTip.Tip="Step Into (F11)"
+                      Click="OnDebugStepIntoClicked">
+                <Canvas Width="16" Height="16">
+                  <Path Data="M8 2 V10 M5 7.2 L8 10.4 L11 7.2"
+                        Stroke="{DynamicResource Token.Diagnostic.Info}"
+                        StrokeThickness="1.5"
+                        StrokeLineCap="Round"
+                        StrokeJoin="Round"
+                        Fill="Transparent" />
+                  <Ellipse Canvas.Left="6.2" Canvas.Top="11.8" Width="3.6" Height="3.6" Fill="{DynamicResource Token.Diagnostic.Info}" />
+                </Canvas>
+              </Button>
+              <Button Classes="ghost"
+                      Width="26"
+                      Height="26"
+                      Padding="0"
+                      VerticalAlignment="Center"
+                      HorizontalContentAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      ToolTip.Tip="Step Out (Shift+F11)"
+                      Click="OnDebugStepOutClicked">
+                <Canvas Width="16" Height="16">
+                  <Path Data="M8 10.2 V2.2 M5 5.2 L8 2 L11 5.2"
+                        Stroke="{DynamicResource Token.Diagnostic.Info}"
+                        StrokeThickness="1.5"
+                        StrokeLineCap="Round"
+                        StrokeJoin="Round"
+                        Fill="Transparent" />
+                  <Ellipse Canvas.Left="6.2" Canvas.Top="11.8" Width="3.6" Height="3.6" Fill="{DynamicResource Token.Diagnostic.Info}" />
+                </Canvas>
+              </Button>
+              <Button Classes="ghost"
+                      Width="26"
+                      Height="26"
+                      Padding="0"
+                      VerticalAlignment="Center"
+                      HorizontalContentAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      ToolTip.Tip="Restart (Ctrl+Shift+F5)"
+                      Click="OnDebugRestartClicked">
+                <Path Data="M13 8 A5 5 0 1 1 11.4 4.3 M13 2 V5 H10"
+                      Stroke="{DynamicResource Token.Syntax.String}"
+                      StrokeThickness="1.5"
+                      StrokeLineCap="Round"
+                      StrokeJoin="Round"
+                      Width="13"
+                      Height="13"
+                      Stretch="Uniform" />
+              </Button>
+              <Button Classes="ghost"
+                      Width="26"
+                      Height="26"
+                      Padding="0"
+                      VerticalAlignment="Center"
+                      HorizontalContentAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      ToolTip.Tip="Stop Debugging (Shift+F5)"
+                      Click="OnDebugStopClicked">
+                <Rectangle Width="9"
+                           Height="9"
+                           RadiusX="1.5"
+                           RadiusY="1.5"
+                           Fill="{DynamicResource Token.Diagnostic.Error}" />
+              </Button>
+            </StackPanel>
             <Button x:Name="StopButton"
                     Classes="secondary"
                     Height="26"

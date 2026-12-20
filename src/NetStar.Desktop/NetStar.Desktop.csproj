@@ -44,7 +44,7 @@
                       ReferenceOutputAssembly="false" />
   </ItemGroup>
 
-  <Target Name="CopyPlugins" AfterTargets="Build">
+  <Target Name="CollectPluginFiles">
     <ItemGroup>
       <CSharpPluginFiles Include="..\..\plugins\NetStar.Plugin.CSharp\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
       <XmlPluginFiles Include="..\..\plugins\NetStar.Plugin.Xml\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
@@ -57,35 +57,71 @@
       <CsvPluginFiles Include="..\..\plugins\NetStar.Plugin.Csv\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
       <GitUtilsPluginFiles Include="..\..\plugins\NetStar.Plugin.GitUtils\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
     </ItemGroup>
+  </Target>
+
+  <Target Name="CopyPlugins" AfterTargets="Build" DependsOnTargets="CollectPluginFiles">
     <Copy SourceFiles="@(CSharpPluginFiles)"
-          DestinationFiles="@(CSharpPluginFiles->'$(OutputPath)plugins\NetStar.Plugin.CSharp\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(CSharpPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.CSharp/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(XmlPluginFiles)"
-          DestinationFiles="@(XmlPluginFiles->'$(OutputPath)plugins\NetStar.Plugin.Xml\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(XmlPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Xml/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(JsonPluginFiles)"
-          DestinationFiles="@(JsonPluginFiles->'$(OutputPath)plugins\NetStar.Plugin.Json\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(JsonPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Json/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(YamlPluginFiles)"
-          DestinationFiles="@(YamlPluginFiles->'$(OutputPath)plugins\NetStar.Plugin.Yaml\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(YamlPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Yaml/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(HtmlPluginFiles)"
-          DestinationFiles="@(HtmlPluginFiles->'$(OutputPath)plugins\NetStar.Plugin.Html\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(HtmlPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Html/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(CssPluginFiles)"
-          DestinationFiles="@(CssPluginFiles->'$(OutputPath)plugins\NetStar.Plugin.Css\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(CssPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Css/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(ScssPluginFiles)"
-          DestinationFiles="@(ScssPluginFiles->'$(OutputPath)plugins\NetStar.Plugin.Scss\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(ScssPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Scss/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(MarkdownPluginFiles)"
-          DestinationFiles="@(MarkdownPluginFiles->'$(OutputPath)plugins\NetStar.Plugin.Markdown\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(MarkdownPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Markdown/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(CsvPluginFiles)"
-          DestinationFiles="@(CsvPluginFiles->'$(OutputPath)plugins\NetStar.Plugin.Csv\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(CsvPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Csv/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(GitUtilsPluginFiles)"
-          DestinationFiles="@(GitUtilsPluginFiles->'$(OutputPath)plugins\NetStar.Plugin.GitUtils\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(GitUtilsPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.GitUtils/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CopyPluginsToPublish" AfterTargets="Publish" DependsOnTargets="CollectPluginFiles">
+    <Copy SourceFiles="@(CSharpPluginFiles)"
+          DestinationFiles="@(CSharpPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.CSharp/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(XmlPluginFiles)"
+          DestinationFiles="@(XmlPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Xml/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(JsonPluginFiles)"
+          DestinationFiles="@(JsonPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Json/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(YamlPluginFiles)"
+          DestinationFiles="@(YamlPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Yaml/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(HtmlPluginFiles)"
+          DestinationFiles="@(HtmlPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Html/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(CssPluginFiles)"
+          DestinationFiles="@(CssPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Css/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(ScssPluginFiles)"
+          DestinationFiles="@(ScssPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Scss/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(MarkdownPluginFiles)"
+          DestinationFiles="@(MarkdownPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Markdown/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(CsvPluginFiles)"
+          DestinationFiles="@(CsvPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Csv/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(GitUtilsPluginFiles)"
+          DestinationFiles="@(GitUtilsPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.GitUtils/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
   </Target>
 

@@ -31,6 +31,7 @@
 - [Localization (en / cs)](localization.md) — `ILocalizationService` contracts, built-in `en` and `cs` (`cz` alias) dictionaries, custom JSON packs, and runtime switching.
 - [Recursive Docking and Window Management](docking.md) — recursive binary split tree, 5-way icon compass drag & drop, live drop preview overlay, tab groups, floating windows, and layout persistence.
 - [Build, Run, and launchSettings.json](build-and-run.md) — `ILaunchProvider` contracts, `LaunchService`, Rider-like Build/Run/Stop toolbar, and `Properties/launchSettings.json` support from the C# plugin.
+- [C# Debugging, Stack Trace Explorer, and Call Hierarchy](debugging.md) — DAP/`netcoredbg` backend, breakpoints, Watch, Immediate Window, Call Stack with Just My Code & exception banner, Attach to Process, Modules, Stack Trace Explorer, and Roslyn Call Hierarchy.
 - [Integrated Terminal](terminal.md) — PTY-backed terminal session, VT100/xterm-256color screen buffer, multi-tab instances, and custom `DrawingContext` rendering.
 
 ---

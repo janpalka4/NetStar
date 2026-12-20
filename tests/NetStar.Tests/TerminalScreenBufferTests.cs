@@ -49,17 +49,35 @@ public sealed class TerminalScreenBufferTests
     {
         var buffer = new TerminalScreenBuffer(rows: 4, cols: 20);
         buffer.Write("shell");
+        Assert.False(buffer.IsAlternateScreen);
 
         buffer.Write("\u001b[?1049h\u001b[1;1Hvim");
+        Assert.True(buffer.IsAlternateScreen);
         var alt = buffer.CreateSnapshot();
         Assert.True(alt.IsAlternateScreen);
         Assert.Equal('v', alt.Lines[0].Cells[0].Char);
         Assert.Equal('m', alt.Lines[0].Cells[2].Char);
 
         buffer.Write("\u001b[?1049l");
+        Assert.False(buffer.IsAlternateScreen);
         var primary = buffer.CreateSnapshot();
         Assert.False(primary.IsAlternateScreen);
         Assert.Equal("shell", primary.GetLineText(0));
+    }
+
+    [Fact]
+    public void Resize_ShrinkingHeightPreservesOverflowInScrollback()
+    {
+        var buffer = new TerminalScreenBuffer(rows: 5, cols: 20);
+        buffer.Write("line1\r\nline2\r\nline3\r\nline4\r\nline5");
+
+        buffer.Resize(rows: 3, cols: 20);
+
+        Assert.Equal(2, buffer.ScrollbackCount);
+        Assert.Equal("line3", buffer.GetTextRange(0, 0, 0, 19, scrollOffset: 0));
+        Assert.Equal("line5", buffer.GetTextRange(2, 0, 2, 19, scrollOffset: 0));
+        Assert.Equal("line1", buffer.GetTextRange(0, 0, 0, 19, scrollOffset: 2));
+        Assert.Equal("line2", buffer.GetTextRange(1, 0, 1, 19, scrollOffset: 2));
     }
 
     [Fact]
@@ -82,6 +100,34 @@ public sealed class TerminalScreenBufferTests
 
         buffer.Write("\u001b]0;user@host:~/project\u0007");
         Assert.Equal("user@host:~/project", title);
+    }
+
+    [Fact]
+    public void Write_TracksMouseReportingModesAndResetsThem()
+    {
+        var buffer = new TerminalScreenBuffer(rows: 5, cols: 20);
+        Assert.False(buffer.MouseTrackingEnabled);
+        Assert.False(buffer.SgrMouseMode);
+
+        buffer.Write("\u001b[?1000;1006h");
+        Assert.True(buffer.MouseTrackingEnabled);
+        Assert.True(buffer.SgrMouseMode);
+
+        buffer.Write("\u001b[?1002h");
+        buffer.Write("\u001b[?1000l");
+        Assert.True(buffer.MouseTrackingEnabled);
+
+        buffer.Write("\u001b[?1002l\u001b[?1006l");
+        Assert.False(buffer.MouseTrackingEnabled);
+        Assert.False(buffer.SgrMouseMode);
+
+        buffer.Write("\u001b[?1003h\u001b[?1006h");
+        Assert.True(buffer.MouseTrackingEnabled);
+        Assert.True(buffer.SgrMouseMode);
+
+        buffer.Write("\u001bc");
+        Assert.False(buffer.MouseTrackingEnabled);
+        Assert.False(buffer.SgrMouseMode);
     }
 }
 

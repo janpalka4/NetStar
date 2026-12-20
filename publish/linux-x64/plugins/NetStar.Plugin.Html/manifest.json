@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.html",
+  "name": "HTML Format Support",
+  "version": "0.1.0",
+  "entryAssembly": "NetStar.Plugin.Html.dll"
+}

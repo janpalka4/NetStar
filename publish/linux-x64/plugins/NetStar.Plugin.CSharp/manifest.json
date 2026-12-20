@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.csharp",
+  "name": "C# Language Support",
+  "version": "0.1.0",
+  "entryAssembly": "NetStar.Plugin.CSharp.dll"
+}

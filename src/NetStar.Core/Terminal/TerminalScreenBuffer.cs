@@ -84,6 +84,10 @@ public sealed class TerminalScreenBuffer
     private bool _pendingWrap;
     private bool _applicationCursorKeys;
     private bool _bracketedPasteMode;
+    private bool _mouseMode1000;
+    private bool _mouseMode1002;
+    private bool _mouseMode1003;
+    private bool _sgrMouseMode;
 
     private TerminalColor _currentFg = TerminalColor.Default;
     private TerminalColor _currentBg = TerminalColor.Default;
@@ -98,8 +102,11 @@ public sealed class TerminalScreenBuffer
     public int Rows { get { lock (_sync) return _rows; } }
     public int Cols { get { lock (_sync) return _cols; } }
     public int ScrollbackCount { get { lock (_sync) return _isAlternateScreen ? 0 : _scrollback.Count; } }
+    public bool IsAlternateScreen { get { lock (_sync) return _isAlternateScreen; } }
     public bool ApplicationCursorKeys { get { lock (_sync) return _applicationCursorKeys; } }
     public bool BracketedPasteMode { get { lock (_sync) return _bracketedPasteMode; } }
+    public bool MouseTrackingEnabled { get { lock (_sync) return _mouseMode1000 || _mouseMode1002 || _mouseMode1003; } }
+    public bool SgrMouseMode { get { lock (_sync) return _sgrMouseMode; } }
 
     public event EventHandler<string>? TitleChanged;
 
@@ -142,6 +149,32 @@ public sealed class TerminalScreenBuffer
             if (rows == _rows && cols == _cols)
             {
                 return;
+            }
+
+            if (rows < _rows && !_isAlternateScreen)
+            {
+                var overflow = Math.Max(0, _cursorRow - (rows - 1));
+                for (var i = 0; i < overflow; i++)
+                {
+                    _scrollback.Add(_primaryGrid[i]);
+                    if (_scrollback.Count > _maxScrollback)
+                    {
+                        _scrollback.RemoveAt(0);
+                    }
+                }
+
+                if (overflow > 0)
+                {
+                    var shifted = CreateGrid(_rows, _cols);
+                    var remaining = _rows - overflow;
+                    for (var r = 0; r < remaining; r++)
+                    {
+                        shifted[r] = _primaryGrid[r + overflow];
+                    }
+
+                    _primaryGrid = shifted;
+                    _cursorRow -= overflow;
+                }
             }
 
             _primaryGrid = ResizeGrid(_primaryGrid, _rows, _cols, rows, cols);
@@ -476,6 +509,18 @@ public sealed class TerminalScreenBuffer
                                 _cursorRow = Math.Clamp(_savedCursorRow, 0, _rows - 1);
                                 _cursorCol = Math.Clamp(_savedCursorCol, 0, _cols - 1);
                             }
+                            break;
+                        case 1000:
+                            _mouseMode1000 = enabled;
+                            break;
+                        case 1002:
+                            _mouseMode1002 = enabled;
+                            break;
+                        case 1003:
+                            _mouseMode1003 = enabled;
+                            break;
+                        case 1006:
+                            _sgrMouseMode = enabled;
                             break;
                         case 2004:
                             _bracketedPasteMode = enabled;
@@ -932,6 +977,10 @@ public sealed class TerminalScreenBuffer
         _pendingWrap = false;
         _applicationCursorKeys = false;
         _bracketedPasteMode = false;
+        _mouseMode1000 = false;
+        _mouseMode1002 = false;
+        _mouseMode1003 = false;
+        _sgrMouseMode = false;
         ResetSgr();
     }
 

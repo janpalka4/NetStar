@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.css",
+  "name": "CSS Format Support",
+  "version": "0.1.0",
+  "entryAssembly": "NetStar.Plugin.Css.dll"
+}

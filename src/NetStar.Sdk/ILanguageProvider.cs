@@ -36,6 +36,7 @@ public interface ILanguageProvider
     IInlayHintProvider? InlayHintProvider => null;
     ICodeActionProvider? CodeActionProvider => null;
     IDocumentPreviewProvider? PreviewProvider => null;
+    ICallHierarchyProvider? CallHierarchyProvider => null;
 }
 
 /// <summary>

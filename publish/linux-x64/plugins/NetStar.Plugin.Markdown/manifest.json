@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.markdown",
+  "name": "Markdown Format & Preview",
+  "version": "0.1.0",
+  "entryAssembly": "NetStar.Plugin.Markdown.dll"
+}

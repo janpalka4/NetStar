@@ -35,6 +35,14 @@ public sealed class DockLayoutService
     public const string OutputPanelId = "output";
     public const string TerminalPanelId = "terminal";
     public const string PropertiesPanelId = "properties";
+    public const string DebugCallStackPanelId = "debug.callStack";
+    public const string DebugVariablesPanelId = "debug.variables";
+    public const string DebugWatchPanelId = "debug.watch";
+    public const string DebugImmediatePanelId = "debug.immediate";
+    public const string DebugBreakpointsPanelId = "debug.breakpoints";
+    public const string DebugModulesPanelId = "debug.modules";
+    public const string StackTraceExplorerPanelId = "debug.stackTrace";
+    public const string CallHierarchyPanelId = "editor.callHierarchy";
     public const string DocumentPanelPrefix = "doc:";
 
     public const double MinSideWidth = 160;

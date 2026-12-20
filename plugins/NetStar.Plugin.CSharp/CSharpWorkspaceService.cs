@@ -69,6 +69,22 @@ public sealed class CSharpWorkspaceService : IDisposable
         _workspace.TryApplyChanges(_workspace.CurrentSolution.AddDocument(implicitUsingsInfo));
     }
 
+    public Document? GetDocumentByPath(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _documentsByPath.TryGetValue(filePath, out var id)
+                ? _workspace.CurrentSolution.GetDocument(id)
+                : null;
+        }
+    }
+
     public Document SyncDocument(IDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);

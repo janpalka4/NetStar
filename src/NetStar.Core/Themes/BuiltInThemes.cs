@@ -62,7 +62,13 @@ public static class BuiltInThemes
             ["lineHighlight"] = "#18181B",
             ["selection"] = "#27272A",
             ["gutterForeground"] = "#71717A",
-            ["cursor"] = "#FAFAFA"
+            ["cursor"] = "#FAFAFA",
+            ["breakpoint"] = "#EF4444",
+            ["breakpointDisabled"] = "#71717A",
+            ["breakpointUnverified"] = "#A1A1AA",
+            ["breakpointConditional"] = "#F59E0B",
+            ["executionLine"] = "#3B2F0E",
+            ["executionArrow"] = "#FACC15"
         },
         Tokens: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -87,6 +93,8 @@ public static class BuiltInThemes
             ["diagnostic.error"] = "#EF4444",
             ["diagnostic.warning"] = "#F59E0B",
             ["diagnostic.info"] = "#38BDF8",
+            ["debug.inlineValueForeground"] = "#93C5FD",
+            ["debug.exceptionBackground"] = "#451A1A",
             ["icon.folder"] = "#A1A1AA",
             ["icon.folderOpen"] = "#FAFAFA",
             ["icon.file"] = "#A1A1AA",
@@ -132,7 +140,13 @@ public static class BuiltInThemes
             ["lineHighlight"] = "#F4F4F5",
             ["selection"] = "#E4E4E7",
             ["gutterForeground"] = "#A1A1AA",
-            ["cursor"] = "#18181B"
+            ["cursor"] = "#18181B",
+            ["breakpoint"] = "#DC2626",
+            ["breakpointDisabled"] = "#A1A1AA",
+            ["breakpointUnverified"] = "#71717A",
+            ["breakpointConditional"] = "#D97706",
+            ["executionLine"] = "#FEF3C7",
+            ["executionArrow"] = "#CA8A04"
         },
         Tokens: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -157,6 +171,8 @@ public static class BuiltInThemes
             ["diagnostic.error"] = "#DC2626",
             ["diagnostic.warning"] = "#D97706",
             ["diagnostic.info"] = "#0284C7",
+            ["debug.inlineValueForeground"] = "#1D4ED8",
+            ["debug.exceptionBackground"] = "#FEE2E2",
             ["icon.folder"] = "#71717A",
             ["icon.folderOpen"] = "#18181B",
             ["icon.file"] = "#71717A",

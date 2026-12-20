@@ -7,9 +7,11 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using NetStar.Avalonia.Controls;
+using NetStar.Avalonia.Controls.Debug;
 using NetStar.Avalonia.Controls.Editor;
 using NetStar.Avalonia.Localization;
 using NetStar.Core.Caching;
+using NetStar.Core.Debug;
 using NetStar.Core.Docking;
 using NetStar.Core.Editor;
 using NetStar.Core.Explorer;
@@ -32,16 +34,27 @@ public partial class MainWindow : Window
     private readonly WorkspaceContext? _workspaceContext;
     private readonly CacheService? _cacheService;
     private readonly LaunchService? _launchService;
+    private readonly DebugService? _debugService;
+    private readonly IReadOnlyList<ICallHierarchyProvider> _callHierarchyProviders = [];
     private bool _suppressProfileSelection;
     private readonly SolutionExplorerControl _explorerControl = new();
     private readonly EditorHostControl _editorHost = new();
     private readonly TerminalControl _terminalControl = new();
+    private readonly DebugCallStackPanel _callStackPanel = new();
+    private readonly DebugVariablesPanel _variablesPanel = new();
+    private readonly DebugWatchPanel _watchPanel = new();
+    private readonly DebugImmediatePanel _immediatePanel = new();
+    private readonly DebugBreakpointsPanel _breakpointsPanel = new();
+    private readonly DebugModulesPanel _modulesPanel = new();
+    private readonly StackTraceExplorerPanel _stackTracePanel = new();
+    private readonly CallHierarchyPanel _callHierarchyPanel = new();
     private readonly Dictionary<string, TextDocument> _dockedDocuments = new(StringComparer.OrdinalIgnoreCase);
     private readonly StackPanel _outputLogPanel = new() { Spacing = 4 };
-    private readonly TextBlock _modeHeadingText = new() { FontSize = 20, FontWeight = FontWeight.SemiBold };
-    private readonly TextBlock _modeDetailText = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _loadedPluginsHeaderText = new() { FontSize = 11, FontWeight = FontWeight.SemiBold };
-    private readonly TextBlock _noPluginsText = new() { FontSize = 12 };
+    private readonly TextBlock _emptyEditorText = new()
+    {
+        FontSize = 13,
+        HorizontalAlignment = HorizontalAlignment.Center
+    };
     private readonly TextBlock _activePluginsHeaderText = new() { FontSize = 12, FontWeight = FontWeight.SemiBold };
     private readonly TextBlock _noActivePluginsText = new() { FontSize = 12 };
     private string? _workspaceStateKey;
@@ -65,7 +78,9 @@ public partial class MainWindow : Window
         IBackgroundTaskService? taskService = null,
         WorkspaceContext? workspaceContext = null,
         CacheService? cacheService = null,
-        LaunchService? launchService = null) : this()
+        LaunchService? launchService = null,
+        DebugService? debugService = null,
+        IReadOnlyList<ICallHierarchyProvider>? callHierarchyProviders = null) : this()
     {
         _themeService = themeService;
         _uiSettings = uiSettings;
@@ -76,6 +91,26 @@ public partial class MainWindow : Window
         _workspaceContext = workspaceContext;
         _cacheService = cacheService;
         _launchService = launchService;
+        _debugService = debugService;
+        _callHierarchyProviders = callHierarchyProviders ?? [];
+
+        if (_debugService is not null)
+        {
+            _debugService.StateChanged += OnDebugStateChanged;
+            _debugService.OutputReceived += OnLaunchOutputReceived;
+            _debugService.ActiveFrameChanged += OnDebugActiveFrameChanged;
+            _callStackPanel.Initialize(_debugService);
+            _variablesPanel.Initialize(_debugService);
+            _watchPanel.Initialize(_debugService);
+            _immediatePanel.Initialize(_debugService);
+            _breakpointsPanel.Initialize(_debugService);
+            _modulesPanel.Initialize(_debugService);
+        }
+
+        _callStackPanel.NavigateRequested += OnNavigateRequested;
+        _breakpointsPanel.NavigateRequested += OnNavigateRequested;
+        _stackTracePanel.NavigateRequested += OnNavigateRequested;
+        _callHierarchyPanel.NavigateRequested += OnNavigateRequested;
 
         if (_launchService is not null)
         {
@@ -100,9 +135,6 @@ public partial class MainWindow : Window
         _terminalControl.Initialize(uiSettings, themeService);
         _explorerControl.FileOpened += async (_, node) =>
         {
-            _modeHeadingText.Text = node.Name;
-            _modeDetailText.Text = node.FullPath;
-
             var existingDocked = _dockedDocuments.FirstOrDefault(kvp =>
                 string.Equals(kvp.Value.FilePath, node.FullPath, StringComparison.OrdinalIgnoreCase));
             if (existingDocked.Key is not null)
@@ -127,8 +159,8 @@ public partial class MainWindow : Window
             }
         };
 
-        var workspaceEmptyState = BuildWorkspacePanel(loadedPlugins);
-        _editorHost.Initialize(themeService, uiSettings, workspaceEmptyState, _languageProviders);
+        var workspaceEmptyState = BuildWorkspacePanel();
+        _editorHost.Initialize(themeService, uiSettings, workspaceEmptyState, _languageProviders, _debugService);
         _editorHost.ActivateDocument(null);
         _editorHost.CaretPositionChanged += (_, pos) =>
         {
@@ -162,6 +194,15 @@ public partial class MainWindow : Window
         DockHost.RegisterPanel(DockLayoutService.OutputPanelId, outputPanel);
         DockHost.RegisterPanel(DockLayoutService.TerminalPanelId, _terminalControl);
         DockHost.RegisterPanel(DockLayoutService.PropertiesPanelId, propertiesPanel);
+        DockHost.RegisterPanel(DockLayoutService.DebugCallStackPanelId, _callStackPanel);
+        DockHost.RegisterPanel(DockLayoutService.DebugVariablesPanelId, _variablesPanel);
+        DockHost.RegisterPanel(DockLayoutService.DebugWatchPanelId, _watchPanel);
+        DockHost.RegisterPanel(DockLayoutService.DebugImmediatePanelId, _immediatePanel);
+        DockHost.RegisterPanel(DockLayoutService.DebugBreakpointsPanelId, _breakpointsPanel);
+        DockHost.RegisterPanel(DockLayoutService.DebugModulesPanelId, _modulesPanel);
+        DockHost.RegisterPanel(DockLayoutService.StackTraceExplorerPanelId, _stackTracePanel);
+        DockHost.RegisterPanel(DockLayoutService.CallHierarchyPanelId, _callHierarchyPanel);
+        EnsureDebugPanels();
         DockHost.Initialize(dockLayout, uiSettings, this);
 
         AppendOutput(Loc.Format("status.ideReady", loadedPlugins.Count));
@@ -209,73 +250,57 @@ public partial class MainWindow : Window
         {
             case "open":
                 WorkspaceTitleText.Text = _currentTargetPath ?? Loc.Get("workspace.opened");
-                _modeHeadingText.Text = Loc.Get("workspace.opened");
-                _modeDetailText.Text = _currentTargetPath ?? string.Empty;
                 break;
             case "create":
                 WorkspaceTitleText.Text = _currentTargetPath ?? Loc.Get("workspace.created");
-                _modeHeadingText.Text = Loc.Get("workspace.created");
-                _modeDetailText.Text = $"{_currentTemplateName}\n{_currentTargetPath}";
                 break;
             default:
                 WorkspaceTitleText.Text = Loc.Get("workspace.noSolution");
-                _modeHeadingText.Text = Loc.Get("workspace.noCodeTitle");
-                _modeDetailText.Text = Loc.Get("workspace.noCodeDetail");
                 break;
         }
     }
 
-    private Control BuildWorkspacePanel(IReadOnlyList<LoadedPlugin> loadedPlugins)
+    private Control BuildWorkspacePanel()
     {
-        var pluginsList = new StackPanel { Spacing = 4 };
-        if (loadedPlugins.Count == 0)
+        var mark = new Border
         {
-            _noPluginsText.Classes.Add("muted");
-            _noPluginsText.Text = Loc.Get("workspace.noPlugins");
-            pluginsList.Children.Add(_noPluginsText);
-        }
-        else
-        {
-            foreach (var plugin in loadedPlugins)
-            {
-                pluginsList.Children.Add(new TextBlock
-                {
-                    Text = $"• {plugin.Manifest.Name} ({plugin.Manifest.Id} v{plugin.Manifest.Version})",
-                    FontSize = 12
-                });
-            }
-        }
-
-        _modeHeadingText.Classes.Add("heading");
-        _modeDetailText.Classes.Add("muted");
-        _loadedPluginsHeaderText.Classes.Add("muted");
-        _loadedPluginsHeaderText.Text = Loc.Get("workspace.loadedPlugins");
-
-        var divider = new Border { Height = 1, Margin = new Thickness(0, 4) };
-        divider.Bind(Border.BackgroundProperty, divider.GetResourceObservable("Theme.Border"));
-
-        var card = new Border
-        {
-            Classes = { "card" },
-            Padding = new Thickness(32),
-            MaxWidth = 560,
-            VerticalAlignment = VerticalAlignment.Center,
+            Width = 36,
+            Height = 36,
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new StackPanel
+            Opacity = 0.45,
+            Child = new TextBlock
             {
-                Spacing = 12,
-                Children =
-                {
-                    _modeHeadingText,
-                    _modeDetailText,
-                    divider,
-                    _loadedPluginsHeaderText,
-                    pluginsList
-                }
+                Text = "N",
+                FontSize = 16,
+                FontWeight = FontWeight.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
             }
         };
+        mark.Bind(Border.BorderBrushProperty, mark.GetResourceObservable("Theme.Border"));
+        if (mark.Child is TextBlock markText)
+        {
+            markText.Classes.Add("muted");
+        }
 
-        return new Grid { Margin = new Thickness(24), Children = { card } };
+        _emptyEditorText.Classes.Add("muted");
+        _emptyEditorText.Opacity = 0.65;
+        _emptyEditorText.Text = Loc.Get("editor.emptyPlaceholder");
+
+        return new StackPanel
+        {
+            Spacing = 12,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Children =
+            {
+                mark,
+                _emptyEditorText
+            }
+        };
     }
 
     private Control BuildOutputPanel()
@@ -388,6 +413,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(rootPath))
         {
             _workspaceContext?.Close();
+            _debugService?.SetWorkspaceRoot(null);
             if (_launchService is not null)
             {
                 _ = _launchService.RefreshAsync(null);
@@ -396,6 +422,7 @@ public partial class MainWindow : Window
             UpdateLaunchToolbar();
             return;
         }
+        _debugService?.SetWorkspaceRoot(rootPath);
 
         _cacheService?.SetSolutionRoot(rootPath);
         _workspaceContext?.Open(rootPath);
@@ -594,17 +621,333 @@ public partial class MainWindow : Window
         else if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.None)
         {
             e.Handled = true;
+            OnDebugStartClicked(sender, e);
+        }
+        else if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
             OnRunClicked(sender, e);
         }
         else if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.Shift)
         {
             e.Handled = true;
-            OnStopClicked(sender, e);
+            if (_debugService?.CanStop == true)
+            {
+                OnDebugStopClicked(sender, e);
+            }
+            else
+            {
+                OnStopClicked(sender, e);
+            }
+        }
+        else if (e.Key == Key.F5 && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+        {
+            e.Handled = true;
+            OnDebugRestartClicked(sender, e);
+        }
+        else if (e.Key == Key.F9 && e.KeyModifiers == KeyModifiers.None)
+        {
+            e.Handled = true;
+            OnDebugToggleBreakpointClicked(sender, e);
+        }
+        else if (e.Key == Key.F9 && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+        {
+            e.Handled = true;
+            OnDebugClearBreakpointsClicked(sender, e);
+        }
+        else if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.None)
+        {
+            e.Handled = true;
+            OnDebugStepOverClicked(sender, e);
+        }
+        else if (e.Key == Key.F11 && e.KeyModifiers == KeyModifiers.None)
+        {
+            e.Handled = true;
+            OnDebugStepIntoClicked(sender, e);
+        }
+        else if (e.Key == Key.F11 && e.KeyModifiers == KeyModifiers.Shift)
+        {
+            e.Handled = true;
+            OnDebugStepOutClicked(sender, e);
+        }
+        else if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
+            OnDebugRunToCursorClicked(sender, e);
+        }
+        else if (e.Key == Key.P && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Alt))
+        {
+            e.Handled = true;
+            OnDebugAttachClicked(sender, e);
         }
         else if (e.Key == Key.OemTilde && e.KeyModifiers == KeyModifiers.Control)
         {
             e.Handled = true;
             OnToggleTerminalClicked(sender, e);
+        }
+    }
+
+    private void EnsureDebugPanels()
+    {
+        if (_dockLayout is null)
+        {
+            return;
+        }
+
+        _dockLayout.EnsurePanel(DockLayoutService.DebugCallStackPanelId, Loc.Get("debug.callStack"), DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.DebugVariablesPanelId, Loc.Get("debug.variables"), DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.DebugWatchPanelId, Loc.Get("debug.watch"), DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.DebugImmediatePanelId, Loc.Get("debug.immediate"), DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.DebugBreakpointsPanelId, Loc.Get("debug.breakpoints"), DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.DebugModulesPanelId, Loc.Get("debug.modules"), DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.StackTraceExplorerPanelId, Loc.Get("debug.stackTraceExplorer"), DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.CallHierarchyPanelId, Loc.Get("callHierarchy.title"), DockZone.Right, defaultVisible: false);
+    }
+
+    private void OnDebugStateChanged(object? sender, DebugSessionState state) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            var active = state != DebugSessionState.Idle;
+            DebugActiveToolbar.IsVisible = active;
+            var paused = state == DebugSessionState.Paused;
+            DebugContinueIcon.IsVisible = paused;
+            DebugPauseIcon.IsVisible = !paused;
+            ToolTip.SetTip(DebugPauseContinueButton, paused
+                ? $"{Loc.Get("debug.continue")} (F5)"
+                : Loc.Get("debug.pause"));
+
+            if (state == DebugSessionState.Paused)
+            {
+                ShowPanel(DockLayoutService.DebugCallStackPanelId);
+            }
+
+            StatusBarText.Text = state switch
+            {
+                DebugSessionState.Starting => Loc.Get("debug.state.starting"),
+                DebugSessionState.Running => Loc.Get("debug.state.running"),
+                DebugSessionState.Paused => Loc.Get("debug.state.paused"),
+                DebugSessionState.Stopping => Loc.Get("debug.state.stopping"),
+                _ => Loc.Get("common.ready")
+            };
+        });
+
+    private void OnDebugActiveFrameChanged(object? sender, DebugStackFrame? frame)
+    {
+        if (frame is not null && !string.IsNullOrWhiteSpace(frame.FilePath) && frame.Line is > 0)
+        {
+            Dispatcher.UIThread.Post(() => OnNavigateRequested(this, (frame.FilePath, frame.Line.Value, frame.Column ?? 1)));
+        }
+    }
+
+    private async void OnNavigateRequested(object? sender, (string FilePath, int Line, int Column) target)
+    {
+        try
+        {
+            if (File.Exists(target.FilePath))
+            {
+                await _editorHost.OpenFileAsync(target.FilePath);
+                _editorHost.Editor.GoToLine(target.Line, target.Column);
+            }
+            else
+            {
+                StatusBarText.Text = $"File not found: {target.FilePath}";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusBarText.Text = Loc.Format("status.openFileError", ex.Message);
+        }
+    }
+
+    private void ShowPanel(string panelId)
+    {
+        var state = _dockLayout?.GetPanel(panelId);
+        if (state is null)
+        {
+            return;
+        }
+
+        if (!state.IsVisible)
+        {
+            _dockLayout?.SetPanelVisible(panelId, true);
+        }
+
+        DockHost.ActivateTab(state.Zone, panelId);
+    }
+
+    private async void OnDebugStartClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_debugService is null)
+        {
+            return;
+        }
+
+        if (_debugService.State == DebugSessionState.Paused)
+        {
+            await _debugService.ContinueAsync();
+            return;
+        }
+
+        ShowOutputPanel();
+        var ok = await _debugService.StartDebuggingAsync();
+        if (!ok)
+        {
+            AppendOutput(Loc.Get("debug.noAdapter"), isError: true);
+        }
+    }
+
+    private async void OnDebugPauseOrContinueClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_debugService is null)
+        {
+            return;
+        }
+
+        if (_debugService.State == DebugSessionState.Paused)
+        {
+            await _debugService.ContinueAsync();
+        }
+        else if (_debugService.State == DebugSessionState.Running)
+        {
+            await _debugService.PauseAsync();
+        }
+    }
+
+    private async void OnDebugPauseClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_debugService is not null)
+        {
+            await _debugService.PauseAsync();
+        }
+    }
+
+    private async void OnDebugStopClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_debugService is not null)
+        {
+            await _debugService.StopAsync();
+        }
+    }
+
+    private async void OnDebugRestartClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_debugService is not null)
+        {
+            await _debugService.RestartAsync();
+        }
+    }
+
+    private async void OnDebugStepOverClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_debugService is not null)
+        {
+            await _debugService.StepOverAsync();
+        }
+    }
+
+    private async void OnDebugStepIntoClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_debugService is not null)
+        {
+            await _debugService.StepIntoAsync();
+        }
+    }
+
+    private async void OnDebugStepOutClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_debugService is not null)
+        {
+            await _debugService.StepOutAsync();
+        }
+    }
+
+    private void OnDebugToggleBreakpointClicked(object? sender, RoutedEventArgs e)
+    {
+        var doc = _editorHost.ActiveDocument;
+        if (_debugService is null || doc is null || string.IsNullOrWhiteSpace(doc.FilePath))
+        {
+            return;
+        }
+
+        var (lineIndex, _) = doc.GetPosition(_editorHost.Editor.CaretOffset);
+        _debugService.Breakpoints.ToggleBreakpoint(doc.FilePath, lineIndex + 1);
+    }
+
+    private void OnDebugClearBreakpointsClicked(object? sender, RoutedEventArgs e) =>
+        _debugService?.Breakpoints.ClearAllBreakpoints();
+
+    private void OnToggleCallStackClicked(object? sender, RoutedEventArgs e) =>
+        ShowPanel(DockLayoutService.DebugCallStackPanelId);
+
+    private void OnToggleVariablesClicked(object? sender, RoutedEventArgs e) =>
+        ShowPanel(DockLayoutService.DebugVariablesPanelId);
+
+    private void OnToggleWatchClicked(object? sender, RoutedEventArgs e) =>
+        ShowPanel(DockLayoutService.DebugWatchPanelId);
+
+    private void OnToggleImmediateClicked(object? sender, RoutedEventArgs e) =>
+        ShowPanel(DockLayoutService.DebugImmediatePanelId);
+
+    private void OnToggleBreakpointsClicked(object? sender, RoutedEventArgs e) =>
+        ShowPanel(DockLayoutService.DebugBreakpointsPanelId);
+
+    private void OnToggleModulesClicked(object? sender, RoutedEventArgs e) =>
+        ShowPanel(DockLayoutService.DebugModulesPanelId);
+
+    private async void OnDebugRunToCursorClicked(object? sender, RoutedEventArgs e)
+    {
+        var doc = _editorHost.ActiveDocument;
+        if (_debugService is null || doc is null || string.IsNullOrWhiteSpace(doc.FilePath))
+        {
+            return;
+        }
+
+        var (lineIndex, _) = doc.GetPosition(_editorHost.Editor.CaretOffset);
+        await _debugService.RunToCursorAsync(doc.FilePath, lineIndex + 1);
+    }
+
+    private async void OnDebugAttachClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_debugService is null)
+        {
+            return;
+        }
+
+        var dialog = new AttachProcessWindow(_debugService);
+        var pid = await dialog.ShowDialog<int?>(this);
+        if (pid.HasValue)
+        {
+            ShowOutputPanel();
+            var ok = await _debugService.AttachAsync(pid.Value);
+            if (!ok)
+            {
+                AppendOutput($"Failed to attach to PID {pid.Value}.", isError: true);
+            }
+        }
+    }
+
+    private void OnToggleStackTraceClicked(object? sender, RoutedEventArgs e) =>
+        ShowPanel(DockLayoutService.StackTraceExplorerPanelId);
+
+    private async void OnShowCallHierarchyClicked(object? sender, RoutedEventArgs e)
+    {
+        var doc = _editorHost.ActiveDocument;
+        if (doc is null || _callHierarchyProviders.Count == 0)
+        {
+            ShowPanel(DockLayoutService.CallHierarchyPanelId);
+            return;
+        }
+
+        var provider = _callHierarchyProviders[0];
+        var item = await provider.PrepareAsync(doc, _editorHost.Editor.CaretOffset);
+        ShowPanel(DockLayoutService.CallHierarchyPanelId);
+        if (item is not null)
+        {
+            await _callHierarchyPanel.ShowAsync(provider, item);
+        }
+        else
+        {
+            StatusBarText.Text = Loc.Get("callHierarchy.empty");
         }
     }
 
@@ -802,8 +1145,7 @@ public partial class MainWindow : Window
         ToolTip.SetTip(RefreshProfilesButton, Loc.Get("launch.refreshTip"));
         UpdateLaunchToolbar();
 
-        _loadedPluginsHeaderText.Text = Loc.Get("workspace.loadedPlugins");
-        _noPluginsText.Text = Loc.Get("workspace.noPlugins");
+        _emptyEditorText.Text = Loc.Get("editor.emptyPlaceholder");
         _activePluginsHeaderText.Text = Loc.Get("workspace.activePlugins");
         _noActivePluginsText.Text = Loc.Get("workspace.noActivePlugins");
         if (_workspaceStateKey is not null)

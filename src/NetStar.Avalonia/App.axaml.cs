@@ -8,6 +8,7 @@ using NetStar.Avalonia.Themes;
 using NetStar.Avalonia.Views;
 using NetStar.Core.Caching;
 using NetStar.Core.Commands;
+using NetStar.Core.Debug;
 using NetStar.Core.Docking;
 using NetStar.Core.Editor;
 using NetStar.Core.Explorer;
@@ -99,6 +100,8 @@ public partial class App : Application
         var taskService = new BackgroundTaskService();
         var workspaceContext = new WorkspaceContext();
         var launchService = new LaunchService();
+        var debugService = new DebugService(launchService);
+        var callHierarchyProviders = new List<ICallHierarchyProvider>();
 
         commands.Register(new UiScaleCommand("ui.scale.increase", "Zvětšit měřítko UI", "Ctrl+OemPlus", s => s.IncreaseScale(), uiSettings));
         commands.Register(new UiScaleCommand("ui.scale.decrease", "Zmenšit měřítko UI", "Ctrl+OemMinus", s => s.DecreaseScale(), uiSettings));
@@ -107,6 +110,15 @@ public partial class App : Application
         commands.Register(new BuildSolutionCommand(launchService));
         commands.Register(new RunLaunchProfileCommand(launchService));
         commands.Register(new StopLaunchProfileCommand(launchService));
+        commands.Register(new StartOrContinueDebugCommand(debugService));
+        commands.Register(new StartWithoutDebuggingCommand(launchService));
+        commands.Register(new StopDebugCommand(debugService));
+        commands.Register(new RestartDebugCommand(debugService));
+        commands.Register(new PauseDebugCommand(debugService));
+        commands.Register(new StepOverCommand(debugService));
+        commands.Register(new StepIntoCommand(debugService));
+        commands.Register(new StepOutCommand(debugService));
+        commands.Register(new DeleteAllBreakpointsCommand(debugService.Breakpoints));
 
         var progress = new Progress<PluginLoadProgress>(p =>
             Dispatcher.UIThread.Post(() => splash.UpdateProgress(p)));
@@ -126,7 +138,9 @@ public partial class App : Application
                     localization,
                     taskService,
                     workspaceContext,
-                    launchService);
+                    launchService,
+                    debugService,
+                    callHierarchyProviders);
                 plugin.Instance.Initialize(context);
             }
         }
@@ -167,7 +181,9 @@ public partial class App : Application
                 taskService,
                 workspaceContext,
                 cacheService,
-                launchService);
+                launchService,
+                debugService,
+                callHierarchyProviders);
             desktop.MainWindow = mainWindow;
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             mainWindow.Show();
@@ -188,7 +204,9 @@ public partial class App : Application
         ILocalizationService localization,
         IBackgroundTaskService tasks,
         IWorkspaceContext workspace,
-        LaunchService launchService) : IPluginContext
+        LaunchService launchService,
+        DebugService debugService,
+        List<ICallHierarchyProvider> callHierarchyProviders) : IPluginContext
     {
         public ICommandService Commands { get; } = commands;
         public IPluginCache Cache { get; } = cache;
@@ -210,6 +228,16 @@ public partial class App : Application
         public void RegisterLaunchProvider(ILaunchProvider provider)
         {
             launchService.Register(provider);
+        }
+
+        public void RegisterDebugAdapterProvider(IDebugAdapterProvider provider)
+        {
+            debugService.Register(provider);
+        }
+
+        public void RegisterCallHierarchyProvider(ICallHierarchyProvider provider)
+        {
+            callHierarchyProviders.Add(provider);
         }
     }
 }

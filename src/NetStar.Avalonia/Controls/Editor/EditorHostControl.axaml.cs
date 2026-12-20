@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using NetStar.Avalonia.Localization;
+using NetStar.Core.Debug;
 using NetStar.Core.Docking;
 using NetStar.Core.Editor;
 using NetStar.Core.Settings;
@@ -67,9 +68,11 @@ public partial class EditorHostControl : UserControl
         IThemeService themeService,
         UiSettingsService uiSettings,
         Control? emptyState = null,
-        LanguageProviderRegistry? languageProviders = null)
+        LanguageProviderRegistry? languageProviders = null,
+        DebugService? debugService = null)
     {
         Editor.Initialize(themeService, uiSettings);
+        Editor.AttachDebugService(debugService);
         Minimap.AttachThemeService(themeService);
         PreviewPane.AttachThemeService(themeService);
         EmptyStateHost.Content = emptyState;

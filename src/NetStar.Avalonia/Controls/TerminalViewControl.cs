@@ -22,6 +22,11 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
 {
     private const double PaddingX = 8;
     private const double PaddingY = 6;
+    private const double ScrollbarWidth = 6;
+    private const double ScrollbarHitWidth = 12;
+    private const double ScrollbarMargin = 3;
+    private const double ScrollbarMinThumbHeight = 24;
+    private const double WheelLinesPerNotch = 3.0;
 
     // Standardní xterm 16-color paleta (tmavý/neutrální kontrast).
     private static readonly Color[] Ansi16 =
@@ -48,7 +53,10 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
     private IThemeService? _themeService;
     private UiSettingsService? _uiSettings;
 
-    private FontFamily _fontFamily = new("JetBrains Mono, Cascadia Mono, Fira Code, monospace");
+    private const string MonoFallbacks =
+        "JetBrainsMono Nerd Font, JetBrainsMono NF, JetBrains Mono, Adwaita Mono, Cascadia Mono, Cascadia Code, Fira Code, Consolas, Liberation Mono, Noto Sans Mono, monospace";
+
+    private FontFamily _fontFamily = new(MonoFallbacks);
     private Typeface _regularTypeface;
     private Typeface _boldTypeface;
     private Typeface _italicTypeface;
@@ -58,9 +66,15 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
     private double _cellHeight = 18;
 
     private int _scrollOffset;
+    private double _wheelAccumulator;
     private bool _renderPending;
     private readonly DispatcherTimer _cursorBlinkTimer;
     private bool _cursorBlinkOn = true;
+
+    // Scrollbar drag/hover stav.
+    private bool _isDraggingScrollbar;
+    private bool _isScrollbarHovered;
+    private double _scrollbarDragGrabOffset;
 
     // Výběr textu myší (řádek/sloupec ve viditelném pohledu).
     private bool _isSelecting;
@@ -72,6 +86,8 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
     private IBrush? _defaultFgBrush;
     private IBrush? _cursorBrush;
     private IBrush? _selectionBrush;
+    private IBrush? _scrollbarThumbBrush;
+    private IBrush? _scrollbarThumbHoverBrush;
     private Color _defaultBgColor;
     private Color _defaultFgColor;
     private readonly Dictionary<uint, SolidColorBrush> _colorBrushCache = new();
@@ -328,9 +344,30 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         base.OnPointerPressed(e);
         Focus();
 
+        var point = e.GetPosition(this);
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
-            var cell = HitTestCell(e.GetPosition(this));
+            if (TryGetScrollbarRects(out var track, out var thumb) &&
+                point.X >= Bounds.Width - ScrollbarHitWidth)
+            {
+                _isDraggingScrollbar = true;
+                if (point.Y >= thumb.Top && point.Y <= thumb.Bottom)
+                {
+                    _scrollbarDragGrabOffset = point.Y - thumb.Top;
+                }
+                else
+                {
+                    _scrollbarDragGrabOffset = thumb.Height * 0.5;
+                    UpdateScrollFromThumbTop(point.Y - _scrollbarDragGrabOffset, track, thumb.Height);
+                }
+
+                e.Pointer.Capture(this);
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+
+            var cell = HitTestCell(point);
             _isSelecting = true;
             _selAnchor = cell;
             _selEnd = cell;
@@ -343,18 +380,59 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        var point = e.GetPosition(this);
+
+        if (_isDraggingScrollbar)
+        {
+            if (TryGetScrollbarRects(out var track, out var thumb))
+            {
+                UpdateScrollFromThumbTop(point.Y - _scrollbarDragGrabOffset, track, thumb.Height);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
+        var hovered = HasScrollbar() && point.X >= Bounds.Width - ScrollbarHitWidth;
+        if (hovered != _isScrollbarHovered)
+        {
+            _isScrollbarHovered = hovered;
+            Cursor = new Cursor(hovered ? StandardCursorType.Arrow : StandardCursorType.Ibeam);
+            InvalidateVisual();
+        }
+
         if (!_isSelecting)
         {
             return;
         }
 
-        _selEnd = HitTestCell(e.GetPosition(this));
+        _selEnd = HitTestCell(point);
         InvalidateVisual();
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        if (_isScrollbarHovered && !_isDraggingScrollbar)
+        {
+            _isScrollbarHovered = false;
+            Cursor = new Cursor(StandardCursorType.Ibeam);
+            InvalidateVisual();
+        }
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (_isDraggingScrollbar)
+        {
+            _isDraggingScrollbar = false;
+            e.Pointer.Capture(null);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
         if (_isSelecting)
         {
             _isSelecting = false;
@@ -369,7 +447,99 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        var lines = e.Delta.Y > 0 ? 3 : -3;
+        if (_session is null)
+        {
+            return;
+        }
+
+        var deltaY = e.Delta.Y;
+        if (Math.Abs(deltaY) < 0.001)
+        {
+            return;
+        }
+
+        // Kumulujeme zlomkové delty z touchpadu; diskrétní kolečko (Delta.Y = ±1) scrolluje okamžitě o 3 řádky.
+        _wheelAccumulator += deltaY * WheelLinesPerNotch;
+        var lines = (int)_wheelAccumulator;
+        if (lines == 0)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        _wheelAccumulator -= lines;
+
+        // Aplikace se zapnutým mouse trackingem (např. agy, tmux, vim, ink/bubbletea TUI)
+        // očekávají xterm wheel escape sekvence místo šipek. Podržení Shift obcházením pošle scroll do scrollbacku.
+        var bypassMouseTracking = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (_session.Screen.MouseTrackingEnabled && !bypassMouseTracking)
+        {
+            var cell = HitTestCell(e.GetPosition(this));
+            var col = cell.Col + 1;
+            var row = cell.Row + 1;
+            var button = lines > 0 ? 64 : 65;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+            {
+                button |= 8;
+            }
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            {
+                button |= 16;
+            }
+
+            var count = Math.Clamp(Math.Abs(lines), 1, 5);
+            if (_session.Screen.SgrMouseMode)
+            {
+                var seq = $"\x1b[<{button};{col};{row}M";
+                var sb = new StringBuilder(seq.Length * count);
+                for (var i = 0; i < count; i++)
+                {
+                    sb.Append(seq);
+                }
+
+                _session.SendText(sb.ToString());
+            }
+            else if (col <= 223 && row <= 223)
+            {
+                var packet = new byte[6 * count];
+                for (var i = 0; i < count; i++)
+                {
+                    var offset = i * 6;
+                    packet[offset] = 0x1B;
+                    packet[offset + 1] = (byte)'[';
+                    packet[offset + 2] = (byte)'M';
+                    packet[offset + 3] = (byte)(32 + button);
+                    packet[offset + 4] = (byte)(32 + col);
+                    packet[offset + 5] = (byte)(32 + row);
+                }
+
+                _session.SendBytes(packet);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
+        // V alternativní obrazovce (less, man, git log, vim, htop) bez mouse trackingu
+        // přeposíláme kolečko jako šipky nahoru/dolů.
+        if (_session.Screen.IsAlternateScreen)
+        {
+            var appCursor = _session.Screen.ApplicationCursorKeys;
+            var seq = lines > 0
+                ? (appCursor ? "\x1bOA" : "\x1b[A")
+                : (appCursor ? "\x1bOB" : "\x1b[B");
+            var count = Math.Min(Math.Abs(lines), 10);
+            var sb = new StringBuilder(seq.Length * count);
+            for (var i = 0; i < count; i++)
+            {
+                sb.Append(seq);
+            }
+
+            _session.SendText(sb.ToString());
+            e.Handled = true;
+            return;
+        }
+
         AdjustScroll(lines);
         e.Handled = true;
     }
@@ -531,6 +701,16 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
                 context.DrawRectangle(null, new Pen(_cursorBrush!, 1), cursorRect);
             }
         }
+
+        // 4) Překryvný scrollbar pro historii (zobrazuje se pouze když existuje scrollback).
+        if (snapshot.ScrollbackCount > 0 && TryGetScrollbarRects(snapshot.Rows, snapshot.ScrollbackCount, out _, out var thumbRect))
+        {
+            var thumbBrush = _isScrollbarHovered || _isDraggingScrollbar
+                ? _scrollbarThumbHoverBrush!
+                : _scrollbarThumbBrush!;
+            var radius = thumbRect.Width * 0.5;
+            context.DrawRectangle(thumbBrush, null, thumbRect, radius, radius);
+        }
     }
 
     private void SendRaw(byte[] bytes)
@@ -567,6 +747,76 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         if (next != _scrollOffset)
         {
             _scrollOffset = next;
+            InvalidateVisual();
+        }
+    }
+
+    private bool HasScrollbar() =>
+        _session is not null && _session.Screen.ScrollbackCount > 0 && Bounds.Height > ScrollbarMargin * 2 + 8;
+
+    private bool TryGetScrollbarRects(out Rect track, out Rect thumb)
+    {
+        if (_session is null)
+        {
+            track = default;
+            thumb = default;
+            return false;
+        }
+
+        return TryGetScrollbarRects(GridRows, _session.Screen.ScrollbackCount, out track, out thumb);
+    }
+
+    private bool TryGetScrollbarRects(int visibleRows, int scrollbackCount, out Rect track, out Rect thumb)
+    {
+        var trackHeight = Bounds.Height - ScrollbarMargin * 2;
+        if (scrollbackCount <= 0 || visibleRows <= 0 || trackHeight < ScrollbarMinThumbHeight)
+        {
+            track = default;
+            thumb = default;
+            return false;
+        }
+
+        var barWidth = _isScrollbarHovered || _isDraggingScrollbar ? ScrollbarWidth + 2 : ScrollbarWidth;
+        var x = Math.Max(0, Bounds.Width - ScrollbarMargin - barWidth);
+        track = new Rect(x, ScrollbarMargin, barWidth, trackHeight);
+
+        var totalRows = visibleRows + scrollbackCount;
+        var thumbHeight = Math.Clamp(trackHeight * visibleRows / totalRows, ScrollbarMinThumbHeight, trackHeight);
+        var scrollableTrack = Math.Max(0, trackHeight - thumbHeight);
+
+        // _scrollOffset == 0 -> dole (track bottom); _scrollOffset == scrollbackCount -> nahoře (track top).
+        var ratioFromTop = 1.0 - Math.Clamp((double)_scrollOffset / scrollbackCount, 0.0, 1.0);
+        var thumbY = track.Top + scrollableTrack * ratioFromTop;
+        thumb = new Rect(x, thumbY, barWidth, thumbHeight);
+        return true;
+    }
+
+    private void UpdateScrollFromThumbTop(double thumbTop, Rect track, double thumbHeight)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        var maxScroll = _session.Screen.ScrollbackCount;
+        if (maxScroll <= 0)
+        {
+            ScrollToBottom();
+            return;
+        }
+
+        var scrollableTrack = track.Height - thumbHeight;
+        if (scrollableTrack <= 0)
+        {
+            return;
+        }
+
+        var ratioFromTop = Math.Clamp((thumbTop - track.Top) / scrollableTrack, 0.0, 1.0);
+        var nextOffset = (int)Math.Round((1.0 - ratioFromTop) * maxScroll);
+        nextOffset = Math.Clamp(nextOffset, 0, maxScroll);
+        if (nextOffset != _scrollOffset)
+        {
+            _scrollOffset = nextOffset;
             InvalidateVisual();
         }
     }
@@ -792,9 +1042,10 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
 
     private void ApplyFont(string fontFamily, double fontSize)
     {
-        _fontFamily = string.IsNullOrWhiteSpace(fontFamily)
-            ? new FontFamily("JetBrains Mono, Cascadia Mono, Fira Code, monospace")
-            : new FontFamily(fontFamily);
+        var fallbackChain = string.IsNullOrWhiteSpace(fontFamily)
+            ? MonoFallbacks
+            : $"{fontFamily}, {MonoFallbacks}";
+        _fontFamily = new FontFamily(fallbackChain);
         _fontSize = Math.Max(10, fontSize - 1);
         _regularTypeface = new Typeface(_fontFamily, FontStyle.Normal, FontWeight.Normal);
         _boldTypeface = new Typeface(_fontFamily, FontStyle.Normal, FontWeight.Bold);
@@ -844,6 +1095,8 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         _defaultFgBrush = null;
         _cursorBrush = null;
         _selectionBrush = null;
+        _scrollbarThumbBrush = null;
+        _scrollbarThumbHoverBrush = null;
         _colorBrushCache.Clear();
         InvalidateVisual();
     }
@@ -861,6 +1114,12 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         _selectionBrush = ResolveBrush("Editor.Selection") ?? _defaultFgBrush;
         _defaultBgColor = (_defaultBgBrush as ISolidColorBrush)?.Color ?? Ansi16[0];
         _defaultFgColor = (_defaultFgBrush as ISolidColorBrush)?.Color ?? Ansi16[7];
+
+        var gutterColor = (ResolveBrush("Editor.GutterForeground") as ISolidColorBrush)?.Color
+            ?? (ResolveBrush("Theme.MutedForeground") as ISolidColorBrush)?.Color
+            ?? _defaultFgColor;
+        _scrollbarThumbBrush = new SolidColorBrush(Color.FromArgb(110, gutterColor.R, gutterColor.G, gutterColor.B));
+        _scrollbarThumbHoverBrush = new SolidColorBrush(Color.FromArgb(185, gutterColor.R, gutterColor.G, gutterColor.B));
     }
 
     private static IBrush? ResolveBrush(string key) =>

@@ -1,3 +1,4 @@
+using NetStar.Plugin.CSharp.Debug;
 using NetStar.Sdk;
 
 namespace NetStar.Plugin.CSharp;
@@ -63,6 +64,7 @@ public sealed class CSharpPlugin : IPlugin
         var inlayHintProvider = new CSharpInlayHintProvider(_workspaceService);
         var signatureHelpProvider = new CSharpSignatureHelpProvider(_workspaceService);
         var codeActionProvider = new CSharpCodeActionProvider(_workspaceService);
+        var callHierarchyProvider = new CSharpCallHierarchyProvider(_workspaceService);
         var provider = new CSharpLanguageProvider(
             syntaxHighlighter,
             semanticHighlighter,
@@ -70,9 +72,12 @@ public sealed class CSharpPlugin : IPlugin
             inlayHintProvider,
             signatureHelpProvider,
             codeActionProvider,
-            diagnosticProvider);
+            diagnosticProvider,
+            callHierarchyProvider);
         context.RegisterLanguageProvider(provider);
         context.RegisterLaunchProvider(new DotNetLaunchProvider());
+        context.RegisterDebugAdapterProvider(new NetCoreDbgAdapterProvider());
+        context.RegisterCallHierarchyProvider(callHierarchyProvider);
     }
 
     private void OnWorkspaceOpened(object? sender, string rootPath)

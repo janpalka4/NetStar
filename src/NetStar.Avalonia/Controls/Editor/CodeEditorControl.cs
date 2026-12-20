@@ -5,6 +5,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using NetStar.Avalonia.Controls.Debug;
+using NetStar.Core.Debug;
 using NetStar.Core.Editor;
 using NetStar.Core.Settings;
 using NetStar.Sdk;
@@ -18,7 +20,8 @@ namespace NetStar.Avalonia.Controls.Editor;
 /// </summary>
 public sealed class CodeEditorControl : Control
 {
-    private const double GutterPaddingLeft = 10;
+    private const double BreakpointColumnWidth = 18;
+    private const double GutterPaddingLeft = 6;
     private const double GutterPaddingRight = 12;
     private const double TextPaddingLeft = 10;
     private const int SpacesPerTab = 4;
@@ -26,6 +29,12 @@ public sealed class CodeEditorControl : Control
     private TextDocument? _document;
     private IThemeService? _themeService;
     private UiSettingsService? _uiSettings;
+    private DebugService? _debugService;
+    private DebugDataTipPopup? _dataTipPopup;
+    private DispatcherTimer? _dataTipTimer;
+    private CancellationTokenSource? _dataTipCts;
+    private string? _pendingDataTipExpr;
+    private Point _pendingDataTipPoint;
 
     private Typeface _typeface = new(FontFamily.Default);
     private double _fontSize = UiSettingsService.DefaultEditorFontSize;
@@ -71,7 +80,256 @@ public sealed class CodeEditorControl : Control
     private IBrush? _errorBrush;
     private IBrush? _warningBrush;
     private IBrush? _infoBrush;
+    private IBrush? _breakpointBrush;
+    private IBrush? _breakpointDisabledBrush;
+    private IBrush? _breakpointUnverifiedBrush;
+    private IBrush? _breakpointConditionalBrush;
+    private IBrush? _executionLineBrush;
+    private IBrush? _executionArrowBrush;
     private readonly Dictionary<string, IBrush> _tokenBrushCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public void AttachDebugService(DebugService? debugService)
+    {
+        if (_debugService is not null)
+        {
+            _debugService.Breakpoints.FileBreakpointsChanged -= OnDebugVisualChanged;
+            _debugService.Breakpoints.StatusesChanged -= OnDebugVisualChanged;
+            _debugService.ActiveFrameChanged -= OnDebugFrameChanged;
+            _debugService.StateChanged -= OnDebugStateChangedForDataTip;
+        }
+
+        _debugService = debugService;
+        if (_debugService is not null)
+        {
+            _debugService.Breakpoints.FileBreakpointsChanged += OnDebugVisualChanged;
+            _debugService.Breakpoints.StatusesChanged += OnDebugVisualChanged;
+            _debugService.ActiveFrameChanged += OnDebugFrameChanged;
+            _debugService.StateChanged += OnDebugStateChangedForDataTip;
+            EnsureDataTipPopup();
+        }
+        else
+        {
+            HideDataTip();
+        }
+
+        InvalidateVisual();
+    }
+
+    private void OnDebugStateChangedForDataTip(object? sender, DebugSessionState state)
+    {
+        if (state != DebugSessionState.Paused)
+        {
+            Dispatcher.UIThread.Post(HideDataTip);
+        }
+    }
+
+    private void EnsureDataTipPopup()
+    {
+        _dataTipPopup ??= new DebugDataTipPopup(this);
+        if (_dataTipTimer is null)
+        {
+            _dataTipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            _dataTipTimer.Tick += async (_, _) => await EvaluateAndShowDataTipAsync();
+        }
+    }
+
+    private void ScheduleDataTip(Point point)
+    {
+        if (_debugService is null || _debugService.State != DebugSessionState.Paused || _document is null)
+        {
+            HideDataTip();
+            return;
+        }
+
+        if (point.X <= GetGutterWidth())
+        {
+            _dataTipTimer?.Stop();
+            _dataTipPopup?.ScheduleHide();
+            return;
+        }
+
+        if (_dataTipPopup?.IsOpen == true && _dataTipPopup.IsPointerOver)
+        {
+            _dataTipTimer?.Stop();
+            return;
+        }
+
+        var offset = HitTestOffset(point);
+        var expr = ExtractDebugExpressionAt(offset);
+        if (string.IsNullOrWhiteSpace(expr))
+        {
+            _dataTipTimer?.Stop();
+            _pendingDataTipExpr = null;
+            _dataTipPopup?.ScheduleHide();
+            return;
+        }
+
+        if (string.Equals(expr, _dataTipPopup?.CurrentExpression, StringComparison.Ordinal) && _dataTipPopup?.IsOpen == true)
+        {
+            return;
+        }
+
+        _pendingDataTipExpr = expr;
+        _pendingDataTipPoint = point;
+        _dataTipTimer?.Stop();
+        _dataTipTimer?.Start();
+    }
+
+    private async Task EvaluateAndShowDataTipAsync()
+    {
+        _dataTipTimer?.Stop();
+        var expr = _pendingDataTipExpr;
+        var point = _pendingDataTipPoint;
+        if (_debugService is null || _debugService.State != DebugSessionState.Paused || string.IsNullOrWhiteSpace(expr))
+        {
+            return;
+        }
+
+        _dataTipCts?.Cancel();
+        _dataTipCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _dataTipCts = cts;
+
+        try
+        {
+            var result = await _debugService.EvaluateAsync(expr, DebugEvaluateContext.Hover, cts.Token);
+            if (!result.IsError && result.VariablesReference == 0 && result.Result.StartsWith('{'))
+            {
+                var watchResult = await _debugService.EvaluateAsync(expr, DebugEvaluateContext.Watch, cts.Token);
+                if (!watchResult.IsError && watchResult.VariablesReference > 0)
+                {
+                    result = watchResult;
+                }
+                else if (_debugService.ActiveFrameId is int frameId)
+                {
+                    var scopes = await _debugService.GetScopesAsync(frameId, cts.Token);
+                    foreach (var scope in scopes.Where(s => !s.Expensive))
+                    {
+                        var vars = await _debugService.GetVariablesAsync(scope.VariablesReference, cts.Token);
+                        var match = vars.FirstOrDefault(v => string.Equals(v.Name, expr, StringComparison.Ordinal));
+                        if (match is not null && match.VariablesReference > 0)
+                        {
+                            result = new DebugEvaluateResult(match.Value, match.Type, match.VariablesReference);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (cts.IsCancellationRequested || result.IsError)
+            {
+                return;
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!cts.IsCancellationRequested && _debugService?.State == DebugSessionState.Paused)
+                {
+                    EnsureDataTipPopup();
+                    _dataTipPopup!.Show(_debugService, expr, result, point);
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void HideDataTip()
+    {
+        _dataTipTimer?.Stop();
+        _pendingDataTipExpr = null;
+        _dataTipCts?.Cancel();
+        _dataTipPopup?.Hide();
+    }
+
+    private string? ExtractDebugExpressionAt(int offset)
+    {
+        if (_document is null || _document.Length == 0)
+        {
+            return null;
+        }
+
+        var idx = Math.Clamp(offset, 0, _document.Length - 1);
+        var (lineIndex, col) = _document.GetPosition(idx);
+        var line = _document.GetLine(lineIndex);
+        if (col >= line.Length)
+        {
+            return null;
+        }
+
+        static bool IsIdentChar(char c) => char.IsLetterOrDigit(c) || c == '_';
+        if (!IsIdentChar(line[col]))
+        {
+            return null;
+        }
+
+        // Expand left across identifiers and dots (e.g. user.Address.City)
+        var start = col;
+        while (start > 0 && (IsIdentChar(line[start - 1]) || line[start - 1] == '.'))
+        {
+            start--;
+        }
+
+        // Expand right to end of the hovered identifier segment
+        var end = col;
+        while (end < line.Length && IsIdentChar(line[end]))
+        {
+            end++;
+        }
+
+        var expr = line[start..end].Trim('.');
+        if (string.IsNullOrWhiteSpace(expr) || expr.Length > 120)
+        {
+            return null;
+        }
+
+        // Skip obvious C# keywords that cannot be evaluated as variables
+        return expr is "if" or "else" or "for" or "foreach" or "while" or "do" or "switch" or "case"
+            or "return" or "break" or "continue" or "new" or "var" or "class" or "struct" or "record"
+            or "public" or "private" or "protected" or "internal" or "static" or "readonly" or "const"
+            or "async" or "await" or "void" or "int" or "string" or "bool" or "double" or "float"
+            or "decimal" or "long" or "byte" or "char" or "object" or "using" or "namespace" or "try"
+            or "catch" or "finally" or "throw" or "true" or "false" or "null"
+            ? null
+            : expr;
+    }
+
+    public void GoToLine(int line, int column = 1)
+    {
+        if (_document is null || _document.LineCount == 0)
+        {
+            return;
+        }
+
+        var lineIdx = Math.Clamp(line - 1, 0, _document.LineCount - 1);
+        var lineStart = _document.GetLineStartOffset(lineIdx);
+        var lineLen = _document.GetLine(lineIdx).Length;
+        var colOffset = Math.Clamp(column - 1, 0, lineLen);
+        _caretOffset = lineStart + colOffset;
+        _selectionAnchor = -1;
+
+        var targetY = lineIdx * _lineHeight;
+        if (targetY < _verticalOffset || targetY + _lineHeight > _verticalOffset + Bounds.Height)
+        {
+            _verticalOffset = Math.Max(0, targetY - Bounds.Height * 0.35);
+            ClampScrollOffsets();
+        }
+
+        ResetCaretBlink();
+        EmitCaretPosition();
+        ViewportChanged?.Invoke(this, EventArgs.Empty);
+        InvalidateVisual();
+    }
+
+    private void OnDebugVisualChanged(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(InvalidateVisual);
+
+    private void OnDebugVisualChanged(object? sender, string filePath) =>
+        Dispatcher.UIThread.Post(InvalidateVisual);
+
+    private void OnDebugFrameChanged(object? sender, DebugStackFrame? frame) =>
+        Dispatcher.UIThread.Post(InvalidateVisual);
 
     public TextDocument? Document => _document;
     public int CaretOffset => _caretOffset;
@@ -472,6 +730,12 @@ public sealed class CodeEditorControl : Control
         _errorBrush = null;
         _warningBrush = null;
         _infoBrush = null;
+        _breakpointBrush = null;
+        _breakpointDisabledBrush = null;
+        _breakpointUnverifiedBrush = null;
+        _breakpointConditionalBrush = null;
+        _executionLineBrush = null;
+        _executionArrowBrush = null;
         _tokenBrushCache.Clear();
         InvalidateVisual();
     }
@@ -510,6 +774,12 @@ public sealed class CodeEditorControl : Control
         _errorBrush = ResolveBrush("Token.Diagnostic.Error") ?? _foregroundBrush;
         _warningBrush = ResolveBrush("Token.Diagnostic.Warning") ?? _foregroundBrush;
         _infoBrush = ResolveBrush("Token.Diagnostic.Info") ?? _foregroundBrush;
+        _breakpointBrush = ResolveBrush("Editor.Breakpoint") ?? _errorBrush;
+        _breakpointDisabledBrush = ResolveBrush("Editor.BreakpointDisabled") ?? _gutterForegroundBrush;
+        _breakpointUnverifiedBrush = ResolveBrush("Editor.BreakpointUnverified") ?? _gutterForegroundBrush;
+        _breakpointConditionalBrush = ResolveBrush("Editor.BreakpointConditional") ?? _warningBrush;
+        _executionLineBrush = ResolveBrush("Editor.ExecutionLine") ?? _lineHighlightBrush;
+        _executionArrowBrush = ResolveBrush("Editor.ExecutionArrow") ?? _warningBrush;
     }
 
     private IBrush? ResolveBrush(string key) =>
@@ -535,7 +805,7 @@ public sealed class CodeEditorControl : Control
     {
         var lineCount = Math.Max(1, _document?.LineCount ?? 1);
         var digits = Math.Max(3, (int)Math.Floor(Math.Log10(lineCount)) + 1);
-        return GutterPaddingLeft + digits * _charWidth + GutterPaddingRight;
+        return BreakpointColumnWidth + GutterPaddingLeft + digits * _charWidth + GutterPaddingRight;
     }
 
     private double GetTextOriginX() => GetGutterWidth() + TextPaddingLeft;
@@ -589,6 +859,16 @@ public sealed class CodeEditorControl : Control
 
         var (caretLine, caretCol) = _document.GetPosition(_caretOffset);
         var hasSelection = TryGetSelectionRange(out var selStart, out var selEnd);
+        var docFilePath = _document.FilePath;
+        var fileBreakpoints = _debugService is not null && !string.IsNullOrWhiteSpace(docFilePath)
+            ? _debugService.Breakpoints.GetForFile(docFilePath)
+            : [];
+        var activeFrame = _debugService?.ActiveFrame;
+        var executionLineIndex = activeFrame?.Line is > 0 &&
+                                 !string.IsNullOrWhiteSpace(docFilePath) &&
+                                 string.Equals(activeFrame.FilePath, docFilePath, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            ? activeFrame.Line.Value - 1
+            : -1;
 
         // Vykreslení pouze viditelných řádků (virtualizace).
         for (var lineIndex = firstLine; lineIndex <= lastLine; lineIndex++)
@@ -599,10 +879,95 @@ public sealed class CodeEditorControl : Control
                 continue;
             }
 
-            // Aktivní řádek.
-            if (lineIndex == caretLine && !hasSelection)
+            // Zvýraznění aktuálního řádku vykonávání v debuggeru (má přednost před běžným řádkem kurzoru).
+            if (lineIndex == executionLineIndex)
+            {
+                context.FillRectangle(_executionLineBrush!, new Rect(gutterWidth + 1, y, Math.Max(0, width - gutterWidth - 1), _lineHeight));
+            }
+            else if (lineIndex == caretLine && !hasSelection)
             {
                 context.FillRectangle(_lineHighlightBrush!, new Rect(gutterWidth + 1, y, Math.Max(0, width - gutterWidth - 1), _lineHeight));
+            }
+
+            // Breakpoint ikona v levém sloupci gutteru.
+            if (fileBreakpoints.Count > 0)
+            {
+                var bp = fileBreakpoints.FirstOrDefault(b => b.Line == lineIndex + 1);
+                if (bp is not null)
+                {
+                    var cx = BreakpointColumnWidth * 0.5;
+                    var cy = y + _lineHeight * 0.5;
+                    var radius = Math.Clamp(_lineHeight * 0.27, 4.5, 6.2);
+                    var status = _debugService?.Breakpoints.GetStatus(bp.Id);
+                    var isUnverified = _debugService?.State != DebugSessionState.Idle && status is { Verified: false };
+
+                    var fill = !bp.Enabled
+                        ? _breakpointDisabledBrush!
+                        : bp.IsConditional || bp.IsLogpoint
+                            ? _breakpointConditionalBrush!
+                            : isUnverified
+                                ? _breakpointUnverifiedBrush!
+                                : _breakpointBrush!;
+
+                    if (bp.IsLogpoint)
+                    {
+                        var diamond = new StreamGeometry();
+                        using (var g = diamond.Open())
+                        {
+                            g.BeginFigure(new Point(cx, cy - radius), isFilled: true);
+                            g.LineTo(new Point(cx + radius, cy));
+                            g.LineTo(new Point(cx, cy + radius));
+                            g.LineTo(new Point(cx - radius, cy));
+                            g.EndFigure(isClosed: true);
+                        }
+
+                        var outlinePen = new Pen(_backgroundBrush!, 1.0);
+                        context.DrawGeometry(
+                            bp.Enabled && !isUnverified ? fill : null,
+                            bp.Enabled && !isUnverified ? outlinePen : new Pen(fill, 1.5),
+                            diamond);
+                    }
+                    else if (isUnverified || !bp.Enabled)
+                    {
+                        context.DrawEllipse(null, new Pen(fill, 1.6), new Point(cx, cy), radius - 0.5, radius - 0.5);
+                    }
+                    else
+                    {
+                        // Ostrý breakpoint s jemným kontrastním okrajem.
+                        context.DrawEllipse(fill, new Pen(_backgroundBrush!, 1.0), new Point(cx, cy), radius, radius);
+                        if (bp.IsConditional)
+                        {
+                            var crossPen = new Pen(_backgroundBrush!, 1.4, lineCap: PenLineCap.Round);
+                            var half = radius * 0.48;
+                            context.DrawLine(crossPen, new Point(cx - half, cy), new Point(cx + half, cy));
+                            context.DrawLine(crossPen, new Point(cx, cy - half), new Point(cx, cy + half));
+                        }
+                    }
+                }
+            }
+
+            // Šipka aktuálního řádku vykonávání (block arrow ve stylu Visual Studia).
+            if (lineIndex == executionLineIndex)
+            {
+                var cx = BreakpointColumnWidth * 0.5;
+                var cy = y + _lineHeight * 0.5;
+                var arrow = new StreamGeometry();
+                using (var g = arrow.Open())
+                {
+                    g.BeginFigure(new Point(cx - 5.5, cy - 2.3), isFilled: true);
+                    g.LineTo(new Point(cx + 0.2, cy - 2.3));
+                    g.LineTo(new Point(cx + 0.2, cy - 4.8));
+                    g.LineTo(new Point(cx + 5.8, cy));
+                    g.LineTo(new Point(cx + 0.2, cy + 4.8));
+                    g.LineTo(new Point(cx + 0.2, cy + 2.3));
+                    g.LineTo(new Point(cx - 5.5, cy + 2.3));
+                    g.EndFigure(isClosed: true);
+                }
+
+                context.DrawGeometry(
+                    _executionArrowBrush!,
+                    new Pen(_backgroundBrush!, 1.1, lineJoin: PenLineJoin.Round),
+                    arrow);
             }
 
             // Číslo řádku v gutteru.
@@ -1281,6 +1646,16 @@ public sealed class CodeEditorControl : Control
         }
 
         var point = e.GetPosition(this);
+        HideDataTip();
+        if (point.X <= BreakpointColumnWidth && _debugService is not null && !string.IsNullOrWhiteSpace(_document.FilePath))
+        {
+            var clickedLine = Math.Clamp((int)Math.Floor((point.Y + _verticalOffset) / _lineHeight) + 1, 1, Math.Max(1, _document.LineCount));
+            _debugService.Breakpoints.ToggleBreakpoint(_document.FilePath, clickedLine);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
         var offset = HitTestOffset(point);
 
         if (e.ClickCount >= 2)
@@ -1323,9 +1698,19 @@ public sealed class CodeEditorControl : Control
         var point = e.GetPosition(this);
         if (!_isDraggingSelection)
         {
-            UpdateDiagnosticHoverTip(point);
+            if (_debugService?.State == DebugSessionState.Paused)
+            {
+                ScheduleDataTip(point);
+            }
+            else
+            {
+                UpdateDiagnosticHoverTip(point);
+            }
+
             return;
         }
+
+        HideDataTip();
 
         _caretOffset = HitTestOffset(point);
         HideCompletion();

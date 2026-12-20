@@ -19,4 +19,14 @@
           SkipUnchangedFiles="true" />
   </Target>
 
+  <!-- Copy bundled netcoredbg binaries (if present under netcoredbg/<rid>/) to plugin output -->
+  <Target Name="CopyBundledNetCoreDbg" AfterTargets="Build" Condition="Exists('netcoredbg')">
+    <ItemGroup>
+      <BundledNetCoreDbgFiles Include="netcoredbg\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BundledNetCoreDbgFiles)"
+          DestinationFiles="@(BundledNetCoreDbgFiles->'$(OutputPath)netcoredbg/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>

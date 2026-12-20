@@ -22,4 +22,6 @@ public interface IPluginContext
     void RegisterLanguageProvider(ILanguageProvider provider);
     void RegisterExplorerProvider(IExplorerProvider provider);
     void RegisterLaunchProvider(ILaunchProvider provider) { }
+    void RegisterDebugAdapterProvider(IDebugAdapterProvider provider) { }
+    void RegisterCallHierarchyProvider(ICallHierarchyProvider provider) { }
 }
