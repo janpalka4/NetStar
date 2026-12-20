@@ -1,9 +1,12 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using NetStar.Avalonia.Localization;
 using NetStar.Core.Explorer;
 using NetStar.Sdk;
@@ -323,18 +326,36 @@ public partial class SolutionExplorerControl : UserControl
         _ = ReloadAsync();
     }
 
-    private void OnNodeRowTapped(object? sender, TappedEventArgs e)
+    private void OnTreeTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is Control { DataContext: ExplorerNodeViewModel vm } && !vm.IsPlaceholder && vm.IsDirectory)
+        if (e.Source is not Visual source)
+        {
+            return;
+        }
+
+        // Ignore clicks on the built-in expander chevron so the folder doesn't toggle twice.
+        if (source.FindAncestorOfType<ToggleButton>(includeSelf: true) is not null)
+        {
+            return;
+        }
+
+        var item = source.FindAncestorOfType<TreeViewItem>(includeSelf: true);
+        if (item?.DataContext is not ExplorerNodeViewModel vm || vm.IsPlaceholder)
+        {
+            return;
+        }
+
+        ExplorerTree.SelectedItem = vm;
+        if (vm.IsDirectory)
         {
             vm.IsExpanded = !vm.IsExpanded;
-            e.Handled = true;
         }
-    }
+        else
+        {
+            FileOpened?.Invoke(this, vm.Model);
+        }
 
-    private void OnTreeDoubleTapped(object? sender, TappedEventArgs e)
-    {
-        OpenSelectedIfFile();
+        e.Handled = true;
     }
 
     private void OnTreeKeyDown(object? sender, KeyEventArgs e)

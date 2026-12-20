@@ -46,7 +46,7 @@
                 Background="Transparent"
                 BorderThickness="0"
                 Padding="4"
-                DoubleTapped="OnTreeDoubleTapped"
+                Tapped="OnTreeTapped"
                 KeyDown="OnTreeKeyDown">
         <TreeView.Styles>
           <Style Selector="TreeViewItem" x:DataType="controls:ExplorerNodeViewModel">
@@ -59,8 +59,8 @@
             <StackPanel Orientation="Horizontal"
                         Spacing="7"
                         Margin="0,1"
-                        Background="Transparent"
-                        Tapped="OnNodeRowTapped">
+                        HorizontalAlignment="Stretch"
+                        Background="Transparent">
               <Viewbox Width="16" Height="16" VerticalAlignment="Center">
                 <Canvas Width="24" Height="24">
                   <Path Data="{Binding IconGeometry}"
