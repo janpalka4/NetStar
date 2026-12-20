@@ -1,4 +1,4 @@
-# Build results
+﻿# Build results
 [Dd]ebug/
 [Dd]ebugPublic/
 [Rr]elease/
@@ -20,6 +20,9 @@ artifacts/
 # NetStar specific
 .ns/
 *.nspkg
+
+# Graphify cache
+graphify-out/cache/*
 
 # Visual Studio / Rider / VS Code
 .vs/
