@@ -2,6 +2,10 @@
 
 **NetStar** is a modular, cross-platform IDE built with **C# / .NET 11** and **Avalonia UI**. It is designed around strict separation between the **Host (core)**, **SDK (minimal contracts)**, and **Plugins (extensions)**—keeping the core fast, lightweight, and completely language-agnostic.
 
+## Screenshots
+
+![NetStar IDE](screenshots/main-window.png)
+
 ## Highlights
 
 - **Plugin Architecture**: Extensions implement `IPlugin` against `NetStar.Sdk` and load into isolated, collectible `AssemblyLoadContext` instances.
