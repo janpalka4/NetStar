@@ -133,6 +133,11 @@ internal static class RazorCodeBlockHelper
         {
             AddUsing("Microsoft.AspNetCore.Components");
         }
+        else
+        {
+            AddUsing("Microsoft.AspNetCore.Mvc.Razor");
+            AddUsing("Microsoft.AspNetCore.Mvc.Rendering");
+        }
 
         if (!string.IsNullOrWhiteSpace(filePath))
         {
@@ -206,23 +211,27 @@ internal static class RazorCodeBlockHelper
                        filePath.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase);
 
         string? baseType = null;
+        string? modelType = null;
         var injectedProperties = new StringBuilder();
         if (!string.IsNullOrEmpty(razorSource))
         {
-            CollectComponentHeaderDeclarations(razorSource, ref baseType, injectedProperties);
+            CollectComponentHeaderDeclarations(razorSource, ref baseType, ref modelType, injectedProperties);
         }
 
-        if (baseType is null && !isCshtml)
+        if (baseType is null)
         {
-            baseType = "global::Microsoft.AspNetCore.Components.ComponentBase";
+            baseType = isCshtml
+                ? $"global::Microsoft.AspNetCore.Mvc.Razor.RazorPage<{modelType ?? "dynamic"}>"
+                : "global::Microsoft.AspNetCore.Components.ComponentBase";
         }
 
+        var classModifier = isCshtml ? "abstract " : string.Empty;
         var inheritance = string.IsNullOrEmpty(baseType) ? string.Empty : $" : {baseType}";
         var injectText = injectedProperties.Length > 0 ? injectedProperties.ToString() : string.Empty;
 
         var prefix = block.IsMemberBlock
-            ? $"#nullable enable\n{usingPreamble}class __NetStarRazorBlock{inheritance} {{\n{injectText}"
-            : $"#nullable enable\n{usingPreamble}class __NetStarRazorBlock{inheritance} {{\n{injectText}void __Run() {{\n";
+            ? $"#nullable enable\n{usingPreamble}{classModifier}class __NetStarRazorBlock{inheritance} {{\n{injectText}"
+            : $"#nullable enable\n{usingPreamble}{classModifier}class __NetStarRazorBlock{inheritance} {{\n{injectText}void __Run() {{\n";
         var suffix = block.IsMemberBlock
             ? "\n}"
             : "\n} }";
@@ -234,6 +243,7 @@ internal static class RazorCodeBlockHelper
     private static void CollectComponentHeaderDeclarations(
         string text,
         ref string? baseType,
+        ref string? modelType,
         StringBuilder injectedProperties)
     {
         var inComment = false;
@@ -278,6 +288,14 @@ internal static class RazorCodeBlockHelper
                 if (rest.Length > 0 && IsPlausibleTypeExpression(rest))
                 {
                     baseType = rest;
+                }
+            }
+            else if (line.StartsWith("@model ", StringComparison.Ordinal))
+            {
+                var rest = StripTrailingComment(line["@model ".Length..]).Trim().TrimEnd(';').Trim();
+                if (rest.Length > 0 && IsPlausibleTypeExpression(rest))
+                {
+                    modelType = rest;
                 }
             }
             else if (line.StartsWith("@inject ", StringComparison.Ordinal))

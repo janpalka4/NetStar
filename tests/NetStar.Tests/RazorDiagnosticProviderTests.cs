@@ -207,4 +207,62 @@ public sealed class RazorDiagnosticProviderTests
             }
         }
     }
+
+    [Fact]
+    public async Task GetDiagnosticsAsync_CshtmlViewResolvesViewDataAndLayout()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"netstar-cshtml-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(tempDir, "MvcWeb.csproj"),
+                """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup>
+                    <TargetFramework>net11.0</TargetFramework>
+                    <Nullable>enable</Nullable>
+                    <ImplicitUsings>enable</ImplicitUsings>
+                  </PropertyGroup>
+                </Project>
+                """);
+
+            const string content = """
+                @{
+                    ViewData["Title"] = "Home Page";
+                }
+
+                <div class="text-center">
+                    <h1 class="display-4">Welcome</h1>
+                </div>
+                """;
+
+            var viewPath = Path.Combine(tempDir, "Index.cshtml");
+            await File.WriteAllTextAsync(viewPath, content);
+
+            var refs = ProjectAssetsReferenceLoader.DiscoverReferenceAssemblies(tempDir);
+            using var workspace = new CSharpWorkspaceService();
+            workspace.SetAdditionalReferences(refs);
+            workspace.SyncProjectContext(tempDir);
+
+            var csharpDiagnostics = new CSharpDiagnosticProvider(workspace)
+            {
+                EnableSemanticDiagnostics = true
+            };
+            var provider = new RazorDiagnosticProvider(csharpDiagnostics);
+
+            var doc = new TextDocument(content, viewPath, "razor");
+            var result = await provider.GetDiagnosticsAsync(doc, CancellationToken.None);
+
+            Assert.DoesNotContain(result.Diagnostics, d => d.Id == "CS0103");
+            Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }
