@@ -68,6 +68,10 @@ public sealed class CSharpInlayHintProvider : IInlayHintProvider
         return new InlayHintResult(version, hints);
     }
 
+    private static readonly SymbolDisplayFormat InlayHintFormat =
+        SymbolDisplayFormat.MinimallyQualifiedFormat.RemoveMiscellaneousOptions(
+            SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
     private static bool TryFormatType(ITypeSymbol? typeSymbol, out string label)
     {
         if (typeSymbol is null || typeSymbol.TypeKind is TypeKind.Error or TypeKind.Unknown)
@@ -76,7 +80,7 @@ public sealed class CSharpInlayHintProvider : IInlayHintProvider
             return false;
         }
 
-        label = typeSymbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        label = typeSymbol.ToDisplayString(InlayHintFormat);
         return !string.IsNullOrWhiteSpace(label);
     }
 }

@@ -58,6 +58,7 @@ public class ProjectAssetsReferenceLoaderTests
                 <Project Sdk="Microsoft.NET.Sdk.Web">
                   <PropertyGroup>
                     <TargetFramework>net11.0</TargetFramework>
+                    <ImplicitUsings>enable</ImplicitUsings>
                   </PropertyGroup>
                 </Project>
                 """);

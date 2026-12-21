@@ -140,16 +140,17 @@ public class FormatPluginsTests
     }
 
     [Fact]
-    public void CsvPlugin_AssignsRainbowColorsPerRow()
+    public void CsvPlugin_AssignsRainbowColorsPerColumn()
     {
-        var doc = CreateDoc("id,name\n1,a\n2,b\n3,c\n4,d\n5,e\n6,f\n7,g", "data.csv");
+        var doc = CreateDoc("a,b,c,d,e,f,g,h\n1,2,3,4,5,6,7,8", "data.csv");
         var spans = new CsvRainbowSyntaxHighlighter().GetSyntaxHighlights(doc);
 
-        Assert.Equal(8, spans.Count);
-        Assert.Equal(HighlightClassifications.Rainbow0, spans[0].Classification);
-        Assert.Equal(HighlightClassifications.Rainbow1, spans[1].Classification);
-        Assert.Equal(HighlightClassifications.Rainbow6, spans[6].Classification);
-        Assert.Equal(HighlightClassifications.Rainbow0, spans[7].Classification); // Wraps around
+        var colSpans = spans.Where(s => s.Start < doc.GetLine(0).Length && doc.GetText(s.Start, s.Length) != ",").ToList();
+        Assert.Equal(8, colSpans.Count);
+        Assert.Equal(HighlightClassifications.Rainbow0, colSpans[0].Classification);
+        Assert.Equal(HighlightClassifications.Rainbow1, colSpans[1].Classification);
+        Assert.Equal(HighlightClassifications.Rainbow6, colSpans[6].Classification);
+        Assert.Equal(HighlightClassifications.Rainbow0, colSpans[7].Classification); // Wraps around
     }
 
     [Fact]
