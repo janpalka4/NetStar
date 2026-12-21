@@ -15,25 +15,30 @@ permissions:
   contents: write
 
 jobs:
+  prepare:
+    name: Prepare Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - name: Select Target Platforms
+        id: set-matrix
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.include_macos }}" = "false" ]; then
+            echo 'matrix=[{"rid":"linux-x64","os":"ubuntu-latest","archive":"tar.gz"},{"rid":"win-x64","os":"windows-latest","archive":"zip"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix=[{"rid":"linux-x64","os":"ubuntu-latest","archive":"tar.gz"},{"rid":"win-x64","os":"windows-latest","archive":"zip"},{"rid":"osx-arm64","os":"macos-latest","archive":"tar.gz","continue_on_error":true}]' >> "$GITHUB_OUTPUT"
+          fi
+
   publish:
     name: Publish (${{ matrix.rid }})
+    needs: prepare
     runs-on: ${{ matrix.os }}
-    if: ${{ matrix.rid != 'osx-arm64' || github.event_name != 'workflow_dispatch' || inputs.include_macos }}
     continue-on-error: ${{ matrix.continue_on_error || false }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - rid: linux-x64
-            os: ubuntu-latest
-            archive: tar.gz
-          - rid: win-x64
-            os: windows-latest
-            archive: zip
-          - rid: osx-arm64
-            os: macos-latest
-            archive: tar.gz
-            continue_on_error: true
+        include: ${{ fromJson(needs.prepare.outputs.matrix) }}
 
     env:
       DOTNET_NOLOGO: true
