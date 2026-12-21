@@ -1,0 +1,139 @@
+name: Nightly Build
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Publish (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            os: ubuntu-latest
+            archive: tar.gz
+          - rid: win-x64
+            os: windows-latest
+            archive: zip
+          - rid: osx-arm64
+            os: macos-latest
+            archive: tar.gz
+
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+          dotnet-quality: preview
+
+      - name: Compute Nightly Version
+        id: ver
+        shell: bash
+        run: |
+          DATE=$(date -u +%Y%m%d)
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          echo "suffix=nightly.${DATE}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "date=${DATE}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore
+        run: dotnet restore src/NetStar.Desktop/NetStar.Desktop.csproj -r ${{ matrix.rid }}
+
+      - name: Publish Self-Contained
+        run: >
+          dotnet publish src/NetStar.Desktop/NetStar.Desktop.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          --self-contained true
+          -p:VersionSuffix=${{ steps.ver.outputs.suffix }}
+          -p:SourceRevisionId=${{ steps.ver.outputs.sha }}
+          -o out/${{ matrix.rid }}
+
+      - name: Smoke Check Plugins
+        shell: bash
+        run: |
+          MANIFEST_COUNT=$(find "out/${{ matrix.rid }}/plugins" -maxdepth 2 -name "manifest.json" | wc -l)
+          echo "Found ${MANIFEST_COUNT} plugin manifest(s)."
+          if [ "${MANIFEST_COUNT}" -lt 12 ]; then
+            echo "ERROR: Expected at least 12 built-in plugins in publish output, found ${MANIFEST_COUNT}."
+            exit 1
+          fi
+
+      - name: Package Archive (tar.gz)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          mkdir -p dist
+          ARCHIVE="dist/NetStar-${{ matrix.rid }}-nightly.${{ steps.ver.outputs.date }}.tar.gz"
+          tar -czf "${ARCHIVE}" -C "out/${{ matrix.rid }}" .
+          echo "Created ${ARCHIVE}"
+
+      - name: Package Archive (zip)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $archive = "dist/NetStar-${{ matrix.rid }}-nightly.${{ steps.ver.outputs.date }}.zip"
+          Compress-Archive -Path "out/${{ matrix.rid }}/*" -DestinationPath $archive -Force
+          Write-Host "Created $archive"
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: netstar-${{ matrix.rid }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Update Nightly Pre-release
+    needs: publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or Update Rolling Nightly Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: NetStar Nightly Build
+          prerelease: true
+          make_latest: false
+          body: |
+            Automated nightly build of **NetStar IDE** from `main` (`${{ github.sha }}`).
+
+            ### Artifacts
+            - **Linux (x64)**: `NetStar-linux-x64-nightly.*.tar.gz`
+            - **Windows (x64)**: `NetStar-win-x64-nightly.*.zip`
+            - **macOS (arm64)**: `NetStar-osx-arm64-nightly.*.tar.gz`
+            - Checksums: `SHA256SUMS.txt`
+
+            ### Known Limitations
+            - Windows OS keystore (`OsSecretStore`) is not yet implemented; SQL passwords are not persisted to plaintext on Windows.
+            - IBM Db2 support requires an optional external plugin.
+          files: |
+            release-assets/*

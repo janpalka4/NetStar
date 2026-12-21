@@ -38,6 +38,7 @@
 - [C# Debugging, Stack Trace Explorer, and Call Hierarchy](debugging.md) — DAP/`netcoredbg` backend, breakpoints, Watch, Immediate Window, Call Stack with Just My Code & exception banner, Attach to Process, Modules, Stack Trace Explorer, and Roslyn Call Hierarchy.
 - [SQL Explorer & Query Editor](sql.md) — standalone `NetStar.Plugin.Sql` plugin for 6 SQL dialects (PostgreSQL, T-SQL, PL/SQL, MySQL/MariaDB, SQLite, optional IBM Db2), semantic highlighting & completion, editable results grid, CSV/JSON export, Safe Mode, Entity Designer, ER diagrams, Execution Plans, and Schema/Data Diff.
 - [Integrated Terminal](terminal.md) — PTY-backed terminal session, VT100/xterm-256color screen buffer, multi-tab instances, and custom `DrawingContext` rendering.
+- [Nightly Builds & CI](nightly.md) — centralized versioning in `Directory.Build.props`, GitHub Actions CI & nightly pre-release matrix (`linux-x64`, `win-x64`, `osx-arm64`), and known limitations.
 
 ---
 

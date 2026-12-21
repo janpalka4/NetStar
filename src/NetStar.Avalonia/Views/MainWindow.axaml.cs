@@ -11,6 +11,7 @@ using NetStar.Avalonia.Controls.Debug;
 using NetStar.Avalonia.Controls.Editor;
 using NetStar.Avalonia.Controls.Sql;
 using NetStar.Avalonia.Localization;
+using NetStar.Core;
 using NetStar.Core.Caching;
 using NetStar.Core.Debug;
 using NetStar.Core.Docking;
@@ -79,6 +80,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Title = $"NetStar IDE v{AppVersion.Current}";
     }
 
     public MainWindow(

@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using NetStar.Avalonia.Localization;
+using NetStar.Core;
 using NetStar.Core.Plugins;
 
 namespace NetStar.Avalonia.Views;
@@ -9,7 +10,7 @@ public partial class SplashWindow : Window
     public SplashWindow()
     {
         InitializeComponent();
-        SubtitleText.Text = Loc.Get("splash.subtitle");
+        SubtitleText.Text = $"{Loc.Get("splash.subtitle")} · v{AppVersion.Current}";
         InitializingText.Text = Loc.Get("splash.initializing");
         StatusText.Text = Loc.Get("splash.starting");
     }

@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <Product>NetStar IDE</Product>
+    <Authors>NetStar Contributors</Authors>
+    <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <IncludeSourceRevisionInInformationalVersion>true</IncludeSourceRevisionInInformationalVersion>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>
