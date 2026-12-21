@@ -40,7 +40,11 @@
             <MenuItem x:Name="MenuFile" Header="File">
               <MenuItem x:Name="MenuFileNewProject" Header="New Project or Solution..." Click="OnNewProjectClicked" />
               <MenuItem x:Name="MenuFileOpenFolder" Header="Open Folder..." Click="OnOpenFolderClicked" />
+              <MenuItem x:Name="MenuFileOpenFile" Header="Open File..." InputGesture="Ctrl+O" Click="OnOpenFileClicked" />
               <MenuItem x:Name="MenuFileCloseFolder" Header="Close Folder" Click="OnCloseFolderClicked" />
+              <Separator />
+              <MenuItem x:Name="MenuFileSave" Header="Save" InputGesture="Ctrl+S" Click="OnSaveFileClicked" />
+              <MenuItem x:Name="MenuFileSaveAs" Header="Save As..." InputGesture="Ctrl+Shift+S" Click="OnSaveFileAsClicked" />
               <Separator />
               <MenuItem x:Name="MenuFileExit" Header="Exit" Click="OnExitClicked" />
             </MenuItem>
@@ -53,6 +57,9 @@
               <MenuItem x:Name="MenuEditPaste" Header="Paste" IsEnabled="False" />
               <Separator />
               <MenuItem x:Name="MenuEditFormatDocument" Header="Format Document" InputGesture="Alt+Shift+F" Click="OnFormatDocumentClicked" />
+              <MenuItem x:Name="MenuEditFind" Header="Find..." InputGesture="Ctrl+F" Click="OnFindClicked" />
+              <MenuItem x:Name="MenuEditReplace" Header="Replace..." InputGesture="Ctrl+H" Click="OnReplaceClicked" />
+              <MenuItem x:Name="MenuEditSearchEverywhere" Header="Search Everywhere..." InputGesture="Ctrl+T" Click="OnSearchEverywhereClicked" />
             </MenuItem>
             <MenuItem x:Name="MenuView" Header="View">
               <MenuItem x:Name="MenuViewExplorer" Header="Solution Explorer" Click="OnToggleExplorerClicked" />
@@ -100,8 +107,23 @@
               <MenuItem Header="Stack Trace Explorer" Click="OnToggleStackTraceClicked" />
               <MenuItem Header="Call Hierarchy" InputGesture="Ctrl+K" Click="OnShowCallHierarchyClicked" />
             </MenuItem>
+            <MenuItem x:Name="MenuSql" Header="SQL">
+              <MenuItem Header="New Connection…" Click="OnSqlNewConnectionClicked" />
+              <MenuItem Header="SQL Explorer" Click="OnToggleSqlExplorerClicked" />
+              <Separator />
+              <MenuItem Header="New Query Console" Click="OnSqlNewQueryClicked" />
+              <MenuItem Header="Execute Query" InputGesture="Ctrl+Enter" Click="OnSqlExecuteQueryClicked" />
+              <MenuItem Header="Explain Query Plan" Click="OnSqlExplainQueryClicked" />
+              <Separator />
+              <MenuItem Header="SQL Results" Click="OnToggleSqlResultsClicked" />
+              <MenuItem Header="Execution Plan" Click="OnToggleSqlPlanClicked" />
+              <MenuItem Header="ER Diagram" Click="OnSqlShowErDiagramClicked" />
+              <MenuItem Header="Schema / Data Diff" Click="OnSqlShowDiffClicked" />
+            </MenuItem>
             <MenuItem x:Name="MenuEditor" Header="Editor">
               <MenuItem x:Name="MenuEditorPreferences" Header="Preferences" Click="OnPreferencesClicked" />
+              <Separator />
+              <MenuItem Header="Scratches" Click="OnToggleScratchesClicked" />
             </MenuItem>
           </Menu>
 

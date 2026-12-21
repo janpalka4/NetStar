@@ -44,6 +44,11 @@ public sealed class DockLayoutService
     public const string DebugModulesPanelId = "debug.modules";
     public const string StackTraceExplorerPanelId = "debug.stackTrace";
     public const string CallHierarchyPanelId = "editor.callHierarchy";
+    public const string SqlExplorerPanelId = "sql.explorer";
+    public const string SqlResultsPanelId = "sql.results";
+    public const string SqlPlanPanelId = "sql.plan";
+    public const string SqlDiffPanelId = "sql.diff";
+    public const string ScratchesPanelId = "scratches";
     public const string DocumentPanelPrefix = "doc:";
 
     public const double MinSideWidth = 160;
@@ -126,20 +131,14 @@ public sealed class DockLayoutService
             return false;
         }
 
-        if (string.Equals(panelId, targetPanelId, StringComparison.OrdinalIgnoreCase) && position != DockDropPosition.Center)
-        {
-            return false;
-        }
-
         var currentTargetLeaf = FindLeafContaining(RootNode, targetPanelId);
         if (currentTargetLeaf is null)
         {
             return false;
         }
 
-        // Pokud je panel jediný v cílovém listu a uživatel ho pustí na Center téhož listu, nic neděláme.
-        if (position == DockDropPosition.Center &&
-            currentTargetLeaf.PanelIds.Count == 1 &&
+        // Pokud je panel jediný v cílovém listu a uživatel ho pustí na týž list, nic neděláme.
+        if (currentTargetLeaf.PanelIds.Count == 1 &&
             string.Equals(currentTargetLeaf.PanelIds[0], panelId, StringComparison.OrdinalIgnoreCase) &&
             panel.IsVisible && panel.Zone != DockZone.Floating)
         {
@@ -152,10 +151,24 @@ public sealed class DockLayoutService
             return false;
         }
 
-        // Pokud se panel splituje sám od sebe v rámci stejného listu, povolíme to (rozdělení tab skupiny).
+        // Pokud uživatel splituje aktivní tab vůči jeho vlastnímu panelu (který má >1 tab),
+        // použijeme jako kotvu jiný tab ze stejného listu, aby se rozdělila správná tab skupina.
+        var effectiveTargetPanelId = targetPanelId;
+        if (string.Equals(panelId, targetPanelId, StringComparison.OrdinalIgnoreCase))
+        {
+            var sibling = currentTargetLeaf.PanelIds.FirstOrDefault(id =>
+                !string.Equals(id, panelId, StringComparison.OrdinalIgnoreCase));
+            if (sibling is null)
+            {
+                return false;
+            }
+
+            effectiveTargetPanelId = sibling;
+        }
+
         RootNode = RemovePanelFromTree(RootNode, panelId);
 
-        var targetLeafAfterRemoval = FindLeafContaining(RootNode, targetPanelId);
+        var targetLeafAfterRemoval = FindLeafContaining(RootNode, effectiveTargetPanelId);
         if (targetLeafAfterRemoval is null)
         {
             RootNode = AddPanelAtRootEdge(RootNode, panelId, MapDropToZone(position));

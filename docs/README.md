@@ -28,6 +28,7 @@
 - [UI Scaling and Customization](ui-scaling.md) — runtime text and icon scaling, settings persistence, and the **Customization** panel.
 - [Preferences Window and Tab Organization](preferences.md) — resizable tabbed Preferences layout (`Appearance`, `Editor`), scrolling behavior, and taxonomy guidelines for adding new settings.
 - [Custom Text Editor and Minimap](editor.md) — custom Piece Table buffer, virtualized rendering without AvaloniaEdit, minimap with markers, plugin hooks, and font customization.
+- [Search Everywhere (`Ctrl+T`)](search.md) — Rider-style workspace search dialog covering fuzzy/CamelHumps files, declaration symbols, and full-text search.
 - [C# Syntax Highlighting (Roslyn)](csharp-highlighting.md) — two-layer highlighting (`ISyntaxHighlightProvider` + Roslyn `ISemanticHighlightProvider` over `AdhocWorkspace`), span merging, real-time diagnostics, and semantic analysis.
 - [Format Detection, Layered Highlighting, and Format Plugins](format-plugins.md) — content-based format detection (`FileFormatDetector`), `BaseLanguageId` highlight chaining, theme-aware Markdown preview, and built-in plugins for XML, JSON, YAML, HTML, CSS, SCSS, Markdown, CSV (rainbow rows), and Git utils.
 - [WPF XAML and Avalonia AXAML Support](xaml-support.md) — layered `NetStar.Plugin.Xaml` provider with dialect detection, autocompletion (controls, attached properties, directives, markup extensions, ViewModel binding paths), diagnostics, hover docs, and formatting.
@@ -35,6 +36,7 @@
 - [Recursive Docking and Window Management](docking.md) — recursive binary split tree, 5-way icon compass drag & drop, live drop preview overlay, tab groups, floating windows, and layout persistence.
 - [Build, Run, and launchSettings.json](build-and-run.md) — `ILaunchProvider` contracts, `LaunchService`, Rider-like Build/Run/Stop toolbar, and `Properties/launchSettings.json` support from the C# plugin.
 - [C# Debugging, Stack Trace Explorer, and Call Hierarchy](debugging.md) — DAP/`netcoredbg` backend, breakpoints, Watch, Immediate Window, Call Stack with Just My Code & exception banner, Attach to Process, Modules, Stack Trace Explorer, and Roslyn Call Hierarchy.
+- [SQL Explorer & Query Editor](sql.md) — standalone `NetStar.Plugin.Sql` plugin for 6 SQL dialects (PostgreSQL, T-SQL, PL/SQL, MySQL/MariaDB, SQLite, optional IBM Db2), semantic highlighting & completion, editable results grid, CSV/JSON export, Safe Mode, Entity Designer, ER diagrams, Execution Plans, and Schema/Data Diff.
 - [Integrated Terminal](terminal.md) — PTY-backed terminal session, VT100/xterm-256color screen buffer, multi-tab instances, and custom `DrawingContext` rendering.
 
 ---

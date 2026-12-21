@@ -18,6 +18,7 @@ public interface IPluginContext
     ILocalizationService? Localization => null;
     IBackgroundTaskService? Tasks => null;
     IWorkspaceContext? Workspace => null;
+    IDatabaseCatalogProvider? DatabaseCatalog => null;
 
     void RegisterLanguageProvider(ILanguageProvider provider);
     void RegisterExplorerProvider(IExplorerProvider provider);
@@ -25,4 +26,5 @@ public interface IPluginContext
     void RegisterDebugAdapterProvider(IDebugAdapterProvider provider) { }
     void RegisterCallHierarchyProvider(ICallHierarchyProvider provider) { }
     void RegisterProjectTemplateProvider(IProjectTemplateProvider provider) { }
+    void RegisterDatabaseProvider(IDatabaseProvider provider) { }
 }

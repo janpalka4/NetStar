@@ -24,7 +24,7 @@ public sealed class HtmlLanguageProvider : ILanguageProvider
 
     public ISyntaxHighlightProvider? SyntaxHighlightProvider { get; } = new HtmlSyntaxHighlighter();
     public ISemanticHighlightProvider? SemanticHighlightProvider => null;
-    public ICompletionProvider? CompletionProvider => null;
+    public ICompletionProvider? CompletionProvider { get; } = new HtmlCompletionProvider();
     public IDiagnosticProvider? DiagnosticProvider => null;
     public ISignatureHelpProvider? SignatureHelpProvider => null;
     public IDocumentFormattingProvider? FormattingProvider { get; } = new HtmlDocumentFormatter();

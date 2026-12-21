@@ -44,6 +44,8 @@
                       ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.Xaml\NetStar.Plugin.Xaml.csproj"
                       ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.Sql\NetStar.Plugin.Sql.csproj"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <Target Name="CollectPluginFiles">
@@ -59,6 +61,7 @@
       <CsvPluginFiles Include="..\..\plugins\NetStar.Plugin.Csv\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
       <GitUtilsPluginFiles Include="..\..\plugins\NetStar.Plugin.GitUtils\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
       <XamlPluginFiles Include="..\..\plugins\NetStar.Plugin.Xaml\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
+      <SqlPluginFiles Include="..\..\plugins\NetStar.Plugin.Sql\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
     </ItemGroup>
   </Target>
 
@@ -96,6 +99,9 @@
     <Copy SourceFiles="@(XamlPluginFiles)"
           DestinationFiles="@(XamlPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Xaml/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(SqlPluginFiles)"
+          DestinationFiles="@(SqlPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Sql/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
   </Target>
 
   <Target Name="CopyPluginsToPublish" AfterTargets="Publish" DependsOnTargets="CollectPluginFiles">
@@ -131,6 +137,9 @@
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(XamlPluginFiles)"
           DestinationFiles="@(XamlPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Xaml/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(SqlPluginFiles)"
+          DestinationFiles="@(SqlPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Sql/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
   </Target>
 

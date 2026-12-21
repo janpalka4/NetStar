@@ -55,6 +55,100 @@
       </Grid>
     </Border>
 
+    <!-- SQL Query Toolbar (visible only for SQL documents) -->
+    <Border x:Name="SqlToolbarBorder"
+            Grid.Row="1"
+            Background="{DynamicResource Theme.Card}"
+            BorderBrush="{DynamicResource Theme.Border}"
+            BorderThickness="0,0,0,1"
+            Padding="10,4"
+            IsVisible="False">
+      <DockPanel LastChildFill="True">
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button x:Name="SqlRunButton"
+                  Content="▶ Run SQL"
+                  Classes="primary"
+                  FontSize="11.5"
+                  MinHeight="26"
+                  Padding="10,3"
+                  VerticalContentAlignment="Center"
+                  ToolTip.Tip="Execute selected SQL or entire document (Ctrl+Enter)" />
+          <Button x:Name="SqlDescribeButton"
+                  Content="Describe / Plan"
+                  Classes="secondary"
+                  FontSize="11.5"
+                  MinHeight="26"
+                  Padding="10,3"
+                  VerticalContentAlignment="Center"
+                  ToolTip.Tip="Show execution plan for selected SQL or entire document" />
+          <Border x:Name="SqlSpinnerHost"
+                  Width="16"
+                  Height="16"
+                  Margin="4,0,0,0"
+                  VerticalAlignment="Center"
+                  IsVisible="False">
+            <Path x:Name="SqlSpinnerPath"
+                  Data="M 8,1 A 7,7 0 1 1 1,8"
+                  Width="14"
+                  Height="14"
+                  Stretch="Uniform"
+                  Stroke="{DynamicResource Token.Diagnostic.Info}"
+                  StrokeThickness="2"
+                  StrokeLineCap="Round"
+                  RenderTransformOrigin="50%,50%">
+              <Path.RenderTransform>
+                <RotateTransform Angle="0" />
+              </Path.RenderTransform>
+            </Path>
+          </Border>
+          <Button x:Name="SqlCancelButton"
+                  Content="■ Cancel"
+                  Classes="ghost"
+                  FontSize="11.5"
+                  MinHeight="26"
+                  Padding="8,3"
+                  Foreground="{DynamicResource Token.Diagnostic.Error}"
+                  VerticalContentAlignment="Center"
+                  IsVisible="False"
+                  ToolTip.Tip="Cancel running SQL query" />
+        </StackPanel>
+        <TextBlock x:Name="SqlConnectionStatusText"
+                   Text="No active connection"
+                   Classes="muted"
+                   FontSize="11.5"
+                   VerticalAlignment="Center"
+                   HorizontalAlignment="Right"
+                   Margin="12,0,0,0" />
+      </DockPanel>
+    </Border>
+
+    <!-- C# Scratch Toolbar (visible only for .cs files inside scratches/) -->
+    <Border x:Name="ScratchToolbarBorder"
+            Grid.Row="1"
+            Background="{DynamicResource Theme.Card}"
+            BorderBrush="{DynamicResource Theme.Border}"
+            BorderThickness="0,0,0,1"
+            Padding="10,4"
+            IsVisible="False">
+      <DockPanel LastChildFill="True">
+        <Button x:Name="ScratchRunButton"
+                DockPanel.Dock="Left"
+                Content="▶ Run C# Scratch"
+                Classes="primary"
+                FontSize="11.5"
+                MinHeight="26"
+                Padding="10,3"
+                VerticalContentAlignment="Center"
+                ToolTip.Tip="Save and run standalone C# scratch file via dotnet run" />
+        <TextBlock Text="Standalone C# scratch"
+                   Classes="muted"
+                   FontSize="11.5"
+                   VerticalAlignment="Center"
+                   HorizontalAlignment="Right"
+                   Margin="12,0,0,0" />
+      </DockPanel>
+    </Border>
+
     <!-- Type / Member Navigation Bar -->
     <Border x:Name="NavigationBarBorder"
             Grid.Row="1"
@@ -104,6 +198,7 @@
       <Grid Grid.Column="0">
         <editor:CodeEditorControl x:Name="Editor" />
         <Canvas x:Name="EditorOverlayCanvas" ClipToBounds="True" Background="{x:Null}" />
+        <editor:FindReplaceOverlay x:Name="FindReplacePanel" />
       </Grid>
       <editor:MinimapControl x:Name="Minimap" Grid.Column="1" />
       <Border x:Name="PreviewSplitter"

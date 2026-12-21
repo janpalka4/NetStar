@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using NetStar.Avalonia.Controls;
 using NetStar.Avalonia.Controls.Debug;
 using NetStar.Avalonia.Controls.Editor;
+using NetStar.Avalonia.Controls.Sql;
 using NetStar.Avalonia.Localization;
 using NetStar.Core.Caching;
 using NetStar.Core.Debug;
@@ -17,7 +18,9 @@ using NetStar.Core.Editor;
 using NetStar.Core.Explorer;
 using NetStar.Core.Launch;
 using NetStar.Core.Plugins;
+using NetStar.Core.Search;
 using NetStar.Core.Settings;
+using NetStar.Core.Sql;
 using NetStar.Core.Workspace;
 using NetStar.Sdk;
 
@@ -35,6 +38,7 @@ public partial class MainWindow : Window
     private readonly CacheService? _cacheService;
     private readonly LaunchService? _launchService;
     private readonly DebugService? _debugService;
+    private readonly DatabaseConnectionService? _databaseService;
     private readonly ProjectTemplateService? _templateService;
     private readonly IReadOnlyList<ICallHierarchyProvider> _callHierarchyProviders = [];
     private bool _suppressProfileSelection;
@@ -50,6 +54,14 @@ public partial class MainWindow : Window
     private readonly StackTraceExplorerPanel _stackTracePanel = new();
     private readonly CallHierarchyPanel _callHierarchyPanel = new();
     private readonly ErrorListPanel _errorListPanel = new();
+    private readonly SqlExplorerPanel _sqlExplorerPanel = new();
+    private readonly SqlResultsGridControl _sqlResultsPanel = new();
+    private readonly SqlExecutionPlanControl _sqlPlanPanel = new();
+    private CancellationTokenSource? _sqlQueryCts;
+    private readonly SqlDiffControl _sqlDiffPanel = new();
+    private readonly ScratchesPanel _scratchesPanel = new();
+    private readonly WorkspaceSearchService _searchService = new();
+    private bool _isSearchDialogOpen;
     private readonly Dictionary<string, TextDocument> _dockedDocuments = new(StringComparer.OrdinalIgnoreCase);
     private readonly StackPanel _outputLogPanel = new() { Spacing = 4, Margin = new Thickness(0, 0, 0, 12) };
     private ScrollViewer? _outputScrollViewer;
@@ -84,7 +96,8 @@ public partial class MainWindow : Window
         LaunchService? launchService = null,
         DebugService? debugService = null,
         IReadOnlyList<ICallHierarchyProvider>? callHierarchyProviders = null,
-        ProjectTemplateService? templateService = null) : this()
+        ProjectTemplateService? templateService = null,
+        DatabaseConnectionService? databaseService = null) : this()
     {
         _themeService = themeService;
         _uiSettings = uiSettings;
@@ -96,8 +109,36 @@ public partial class MainWindow : Window
         _cacheService = cacheService;
         _launchService = launchService;
         _debugService = debugService;
+        _databaseService = databaseService;
         _templateService = templateService;
         _callHierarchyProviders = callHierarchyProviders ?? [];
+
+        if (_databaseService is not null)
+        {
+            _sqlExplorerPanel.Initialize(_databaseService);
+            _sqlExplorerPanel.NewQueryRequested += OnSqlNewQueryForProfile;
+            _sqlExplorerPanel.OpenTableDataRequested += OnSqlOpenTableData;
+            _sqlExplorerPanel.DesignTableRequested += OnSqlDesignTable;
+            _sqlExplorerPanel.ShowErDiagramRequested += OnSqlShowErDiagram;
+            _sqlExplorerPanel.OpenDiffRequested += OnSqlOpenDiff;
+            _sqlDiffPanel.OpenScriptRequested += (_, script) => OpenSqlScriptDocument("diff-migration.sql", script);
+            _editorHost.DocumentSaved += (_, _) => _scratchesPanel.Refresh();
+            _editorHost.SqlRunRequested += (_, _) => OnSqlExecuteQueryClicked(this, new RoutedEventArgs());
+            _editorHost.SqlDescribeRequested += (_, _) => OnSqlExplainQueryClicked(this, new RoutedEventArgs());
+            _editorHost.SqlCancelRequested += (_, _) => _sqlQueryCts?.Cancel();
+            _editorHost.SqlFormatRequested += (_, _) => OnFormatDocumentClicked(this, new RoutedEventArgs());
+            _databaseService.ActiveConnectionChanged += (_, activeConn) => Dispatcher.UIThread.Post(() =>
+                _editorHost.SetSqlConnectionStatus(activeConn is null
+                    ? "No active connection"
+                    : $"● {activeConn.Profile.Name} ({activeConn.Profile.Dialect})"));
+        }
+
+        _scratchesPanel.SetDirectory(GetScratchesDirectory());
+        _editorHost.AttachWorkspaceRootProvider(() => _workspaceContext?.RootPath);
+        _scratchesPanel.OpenFileRequested += async (_, path) => await _editorHost.OpenFileAsync(path);
+        _scratchesPanel.NewScratchNamedRequested += (_, fileName) => CreateScratchFile(fileName);
+        _scratchesPanel.RunCSharpScratchRequested += async (_, path) => await RunCSharpScratchAsync(path);
+        _editorHost.ScratchRunRequested += async (_, path) => await RunCSharpScratchAsync(path);
 
         if (_debugService is not null)
         {
@@ -215,6 +256,11 @@ public partial class MainWindow : Window
         DockHost.RegisterPanel(DockLayoutService.DebugModulesPanelId, _modulesPanel);
         DockHost.RegisterPanel(DockLayoutService.StackTraceExplorerPanelId, _stackTracePanel);
         DockHost.RegisterPanel(DockLayoutService.CallHierarchyPanelId, _callHierarchyPanel);
+        DockHost.RegisterPanel(DockLayoutService.SqlExplorerPanelId, _sqlExplorerPanel);
+        DockHost.RegisterPanel(DockLayoutService.SqlResultsPanelId, _sqlResultsPanel);
+        DockHost.RegisterPanel(DockLayoutService.SqlPlanPanelId, _sqlPlanPanel);
+        DockHost.RegisterPanel(DockLayoutService.SqlDiffPanelId, _sqlDiffPanel);
+        DockHost.RegisterPanel(DockLayoutService.ScratchesPanelId, _scratchesPanel);
         EnsureDebugPanels();
         DockHost.Initialize(dockLayout, uiSettings, this);
 
@@ -656,6 +702,7 @@ public partial class MainWindow : Window
         {
             _workspaceContext?.Close();
             _debugService?.SetWorkspaceRoot(null);
+            _databaseService?.SetWorkspaceRoot(null);
             if (_launchService is not null)
             {
                 _ = _launchService.RefreshAsync(null);
@@ -665,6 +712,8 @@ public partial class MainWindow : Window
             return;
         }
         _debugService?.SetWorkspaceRoot(rootPath);
+        _databaseService?.SetWorkspaceRoot(rootPath);
+        _scratchesPanel.SetDirectory(GetScratchesDirectory());
 
         _cacheService?.SetSolutionRoot(rootPath);
         _workspaceContext?.Open(rootPath);
@@ -852,6 +901,27 @@ public partial class MainWindow : Window
 
     private void OnMainWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
+            _editorHost.OpenFindReplace(expandReplace: false);
+            return;
+        }
+
+        if (e.Key == Key.H && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
+            _editorHost.OpenFindReplace(expandReplace: true);
+            return;
+        }
+
+        if (e.Key == Key.T && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
+            OnSearchEverywhereClicked(sender, e);
+            return;
+        }
+
         if (e.Key == Key.F && e.KeyModifiers == (KeyModifiers.Alt | KeyModifiers.Shift))
         {
             e.Handled = true;
@@ -953,6 +1023,446 @@ public partial class MainWindow : Window
         _dockLayout.EnsurePanel(DockLayoutService.DebugModulesPanelId, Loc.Get("debug.modules"), DockZone.Bottom, defaultVisible: false);
         _dockLayout.EnsurePanel(DockLayoutService.StackTraceExplorerPanelId, Loc.Get("debug.stackTraceExplorer"), DockZone.Bottom, defaultVisible: false);
         _dockLayout.EnsurePanel(DockLayoutService.CallHierarchyPanelId, Loc.Get("callHierarchy.title"), DockZone.Right, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.SqlExplorerPanelId, "SQL Explorer", DockZone.Left, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.SqlResultsPanelId, "SQL Results", DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.SqlPlanPanelId, "Execution Plan", DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.SqlDiffPanelId, "SQL Diff", DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.ScratchesPanelId, "Scratches", DockZone.Left, defaultVisible: true);
+    }
+
+    private void OnToggleScratchesClicked(object? sender, RoutedEventArgs e) =>
+        ShowPanel(DockLayoutService.ScratchesPanelId);
+
+    private void CreateScratchFile(string fileName)
+    {
+        var dir = GetScratchesDirectory();
+        Directory.CreateDirectory(dir);
+
+        var safeName = Path.GetFileName(fileName.Trim());
+        if (string.IsNullOrWhiteSpace(safeName))
+        {
+            return;
+        }
+
+        // Ensure uniqueness if the user picked an existing name.
+        var path = Path.Combine(dir, safeName);
+        if (File.Exists(path))
+        {
+            var baseName = Path.GetFileNameWithoutExtension(safeName);
+            var ext = Path.GetExtension(safeName);
+            var n = 2;
+            while (File.Exists(path))
+            {
+                path = Path.Combine(dir, $"{baseName}-{n}{ext}");
+                n++;
+            }
+        }
+
+        var content = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".cs" => "Console.WriteLine(\"Hello from NetStar scratch!\");\n",
+            ".sql" => "-- Write your SQL query here\nSELECT 1;\n",
+            _ => string.Empty
+        };
+
+        File.WriteAllText(path, content);
+        _scratchesPanel.Refresh();
+        _ = _editorHost.OpenFileAsync(path);
+    }
+
+    private async Task RunCSharpScratchAsync(string filePath)
+    {
+        if (!File.Exists(filePath))
+        {
+            return;
+        }
+
+        if (_editorHost.ActiveDocument is { } active &&
+            string.Equals(active.FilePath, filePath, StringComparison.OrdinalIgnoreCase) &&
+            active.IsDirty)
+        {
+            await active.SaveAsync();
+        }
+
+        ShowOutputPanel();
+        AppendOutput($"Running C# scratch: {Path.GetFileName(filePath)}…");
+
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("dotnet")
+            {
+                WorkingDirectory = Path.GetDirectoryName(filePath) ?? Environment.CurrentDirectory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add("run");
+            psi.ArgumentList.Add(filePath);
+
+            using var process = System.Diagnostics.Process.Start(psi);
+            if (process is null)
+            {
+                AppendOutput("Failed to start dotnet process.", isError: true);
+                return;
+            }
+
+            var stdoutTask = Task.Run(async () =>
+            {
+                while (await process.StandardOutput.ReadLineAsync() is { } line)
+                {
+                    Dispatcher.UIThread.Post(() => AppendOutput(line));
+                }
+            });
+            var stderrTask = Task.Run(async () =>
+            {
+                while (await process.StandardError.ReadLineAsync() is { } line)
+                {
+                    Dispatcher.UIThread.Post(() => AppendOutput(line, isError: true));
+                }
+            });
+
+            await Task.WhenAll(stdoutTask, stderrTask, process.WaitForExitAsync());
+            AppendOutput($"Scratch exited with code {process.ExitCode}.", isError: process.ExitCode != 0);
+        }
+        catch (Exception ex)
+        {
+            AppendOutput($"Failed to run scratch: {ex.Message}", isError: true);
+        }
+    }
+
+    private async void OnSqlNewConnectionClicked(object? sender, RoutedEventArgs e)
+    {
+        ShowPanel(DockLayoutService.SqlExplorerPanelId);
+        await _sqlExplorerPanel.OpenNewConnectionDialogAsync();
+    }
+
+    private void OnToggleSqlExplorerClicked(object? sender, RoutedEventArgs e) =>
+        ShowPanel(DockLayoutService.SqlExplorerPanelId);
+
+    private void OnToggleSqlResultsClicked(object? sender, RoutedEventArgs e) =>
+        ShowPanel(DockLayoutService.SqlResultsPanelId);
+
+    private void OnToggleSqlPlanClicked(object? sender, RoutedEventArgs e) =>
+        ShowPanel(DockLayoutService.SqlPlanPanelId);
+
+    private void OnSqlNewQueryClicked(object? sender, RoutedEventArgs e)
+    {
+        var ext = _databaseService?.ActiveConnection?.Profile.Dialect switch
+        {
+            SqlDialectId.PostgreSql => ".pgsql",
+            SqlDialectId.TSql => ".tsql",
+            SqlDialectId.PlSql => ".plsql",
+            SqlDialectId.MySql => ".mysql",
+            SqlDialectId.Sqlite => ".sqlite",
+            SqlDialectId.Db2 => ".db2",
+            _ => ".sql"
+        };
+        OpenSqlScriptDocument($"query-{DateTime.Now:HHmmss}{ext}", "-- Write your SQL query here\nSELECT 1;\n");
+    }
+
+    private void OnSqlNewQueryForProfile(object? sender, DatabaseConnectionProfile profile)
+    {
+        _databaseService?.SetActiveProfile(profile.Id);
+        OnSqlNewQueryClicked(sender, new RoutedEventArgs());
+    }
+
+    private string GetScratchesDirectory()
+    {
+        if (!string.IsNullOrWhiteSpace(_currentTargetPath))
+        {
+            var root = Directory.Exists(_currentTargetPath)
+                ? _currentTargetPath
+                : Path.GetDirectoryName(_currentTargetPath);
+            if (!string.IsNullOrWhiteSpace(root))
+            {
+                return Path.Combine(root, ".ns", "scratches");
+            }
+        }
+
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NetStar", "scratches");
+    }
+
+    private void OpenSqlScriptDocument(string fileName, string content)
+    {
+        var dir = GetScratchesDirectory();
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, fileName);
+        var doc = new TextDocument(content, path);
+        _editorHost.OpenDocument(doc);
+    }
+
+    private async void OnOpenFileClicked(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open File",
+            AllowMultiple = true
+        });
+
+        foreach (var file in files)
+        {
+            var path = file.Path.LocalPath;
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+            {
+                await _editorHost.OpenFileAsync(path);
+            }
+        }
+    }
+
+    private async void OnSaveFileClicked(object? sender, RoutedEventArgs e)
+    {
+        var doc = _editorHost.ActiveDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(doc.FilePath))
+        {
+            OnSaveFileAsClicked(sender, e);
+            return;
+        }
+
+        await doc.SaveAsync();
+        _scratchesPanel.Refresh();
+        StatusBarText.Text = Loc.Format("status.fileSaved", doc.DisplayName);
+    }
+
+    private async void OnSaveFileAsClicked(object? sender, RoutedEventArgs e)
+    {
+        var doc = _editorHost.ActiveDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        var suggestedName = !string.IsNullOrWhiteSpace(doc.FilePath)
+            ? Path.GetFileName(doc.FilePath)
+            : "query.sql";
+        var ext = Path.GetExtension(suggestedName).TrimStart('.');
+
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save As",
+            SuggestedFileName = suggestedName,
+            DefaultExtension = string.IsNullOrWhiteSpace(ext) ? "sql" : ext
+        });
+        if (file is null)
+        {
+            return;
+        }
+
+        var path = file.Path.LocalPath;
+        await doc.SaveAsync(path);
+        _scratchesPanel.Refresh();
+        StatusBarText.Text = Loc.Format("status.fileSaved", doc.DisplayName);
+    }
+
+    private async void OnSqlExecuteQueryClicked(object? sender, RoutedEventArgs e)
+    {
+        var conn = _databaseService?.ActiveConnection;
+        var doc = _editorHost.ActiveDocument;
+        if (conn is null || doc is null)
+        {
+            ShowPanel(DockLayoutService.SqlExplorerPanelId);
+            AppendOutput("Connect to a SQL database and open a query document first.", isError: true);
+            return;
+        }
+
+        var selected = _editorHost.Editor.GetSelectedText();
+        var sql = string.IsNullOrWhiteSpace(selected) ? doc.GetText() : selected;
+        if (conn.Profile.SafeModeEnabled)
+        {
+            var report = SqlQuerySafetyAnalyzer.Analyze(sql);
+            if (!report.IsSafe)
+            {
+                var confirmDialog = new SqlSafeModeDialog(report);
+                var proceed = await confirmDialog.ShowDialog<bool>(this);
+                if (!proceed)
+                {
+                    AppendOutput("SQL execution cancelled by Safe Mode.", isError: false);
+                    return;
+                }
+            }
+        }
+
+        _sqlQueryCts?.Cancel();
+        _sqlQueryCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _sqlQueryCts = cts;
+        _editorHost.SetSqlBusy(true);
+
+        try
+        {
+            var result = await Task.Run(() => conn.ExecuteQueryAsync(sql, cancellationToken: cts.Token), cts.Token);
+            _sqlResultsPanel.DisplayResult(result, conn);
+            ShowPanel(DockLayoutService.SqlResultsPanelId);
+            AppendOutput($"SQL query completed in {result.Duration.TotalMilliseconds:F1} ms ({result.Rows.Count} rows, {result.AffectedRows} affected).");
+        }
+        catch (OperationCanceledException)
+        {
+            AppendOutput("SQL query cancelled.");
+        }
+        catch (Exception ex)
+        {
+            AppendOutput($"SQL error: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            if (_sqlQueryCts == cts)
+            {
+                _sqlQueryCts = null;
+                _editorHost.SetSqlBusy(false);
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    private async void OnSqlExplainQueryClicked(object? sender, RoutedEventArgs e)
+    {
+        var conn = _databaseService?.ActiveConnection;
+        var doc = _editorHost.ActiveDocument;
+        if (conn is null || doc is null)
+        {
+            ShowPanel(DockLayoutService.SqlExplorerPanelId);
+            AppendOutput("Connect to a SQL database and open a query document first.", isError: true);
+            return;
+        }
+
+        ShowPanel(DockLayoutService.SqlPlanPanelId);
+        _sqlPlanPanel.ShowStatus("Computing execution plan…");
+
+        _sqlQueryCts?.Cancel();
+        _sqlQueryCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _sqlQueryCts = cts;
+        _editorHost.SetSqlBusy(true);
+
+        try
+        {
+            var selected = _editorHost.Editor.GetSelectedText();
+            var sql = string.IsNullOrWhiteSpace(selected) ? doc.GetText() : selected;
+            var plan = await Task.Run(() => conn.GetExecutionPlanAsync(sql, analyze: false, cts.Token), cts.Token);
+            if (plan is null)
+            {
+                _sqlPlanPanel.ShowStatus("No execution plan returned by the database.");
+            }
+            else
+            {
+                _sqlPlanPanel.DisplayPlan(plan);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            _sqlPlanPanel.ShowStatus("Execution plan cancelled.");
+        }
+        catch (Exception ex)
+        {
+            _sqlPlanPanel.ShowStatus($"Execution plan error: {ex.Message}", isError: true);
+            AppendOutput($"Execution plan error: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            if (_sqlQueryCts == cts)
+            {
+                _sqlQueryCts = null;
+                _editorHost.SetSqlBusy(false);
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    private async void OnSqlOpenTableData(object? sender, (DatabaseConnectionProfile Profile, DbTableDefinition Table) args)
+    {
+        var conn = _databaseService?.GetOpenConnection(args.Profile.Id);
+        if (conn is null) return;
+
+        try
+        {
+            var tableId = SqlDiffEngine.QuoteIdentifier(args.Table.Ref.Name, args.Profile.Dialect);
+            var sql = args.Profile.Dialect switch
+            {
+                SqlDialectId.TSql => $"SELECT TOP (200) * FROM {tableId};",
+                SqlDialectId.PlSql => $"SELECT * FROM {tableId} WHERE ROWNUM <= 200;",
+                SqlDialectId.Db2 => $"SELECT * FROM {tableId} FETCH FIRST 200 ROWS ONLY;",
+                _ => $"SELECT * FROM {tableId} LIMIT 200;"
+            };
+            var result = await conn.ExecuteQueryAsync(sql);
+            _sqlResultsPanel.DisplayResult(result, conn, args.Table);
+            ShowPanel(DockLayoutService.SqlResultsPanelId);
+        }
+        catch (Exception ex)
+        {
+            AppendOutput($"Failed to open table '{args.Table.Ref.Name}': {ex.Message}", isError: true);
+        }
+    }
+
+    private void OnSqlDesignTable(object? sender, (DatabaseConnectionProfile Profile, DbTableDefinition Table) args)
+    {
+        var designer = new SqlEntityDesignerControl();
+        designer.LoadTable(args.Table, args.Profile.Dialect);
+        designer.OpenDdlInEditorRequested += (_, ddl) => OpenSqlScriptDocument($"{args.Table.Ref.Name}.sql", ddl);
+        var win = new Window
+        {
+            Title = $"Entity Designer — {args.Table.Ref.Name}",
+            Width = 720,
+            Height = 480,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = designer
+        };
+        win.Bind(BackgroundProperty, win.GetResourceObservable("Theme.Background"));
+        win.Show(this);
+    }
+
+    private void OnSqlShowErDiagramClicked(object? sender, RoutedEventArgs e)
+    {
+        var conn = _databaseService?.ActiveConnection;
+        if (conn is null)
+        {
+            ShowPanel(DockLayoutService.SqlExplorerPanelId);
+            return;
+        }
+
+        var schema = _databaseService!.GetCachedCatalog(conn.Profile.Id).SelectMany(d => d.Schemas).FirstOrDefault();
+        if (schema is not null)
+        {
+            OnSqlShowErDiagram(this, (conn.Profile, schema));
+        }
+    }
+
+    private void OnSqlShowErDiagram(object? sender, (DatabaseConnectionProfile Profile, DbSchemaNode Schema) args)
+    {
+        var erControl = new SqlErDiagramControl();
+        erControl.AttachThemeService(_themeService);
+        erControl.LoadSchema(args.Schema);
+        var win = new Window
+        {
+            Title = $"ER Diagram — {args.Profile.Name} ({args.Schema.Name})",
+            Width = 900,
+            Height = 620,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = erControl
+        };
+        win.Bind(BackgroundProperty, win.GetResourceObservable("Theme.Background"));
+        win.Show(this);
+    }
+
+    private void OnSqlShowDiffClicked(object? sender, RoutedEventArgs e) => OnSqlOpenDiff(sender, EventArgs.Empty);
+
+    private void OnSqlOpenDiff(object? sender, EventArgs e)
+    {
+        ShowPanel(DockLayoutService.SqlDiffPanelId);
+        if (_databaseService is null || _databaseService.ActiveConnection is not { } conn)
+        {
+            return;
+        }
+
+        var tables = _databaseService.GetCachedCatalog(conn.Profile.Id).SelectMany(d => d.Schemas).SelectMany(s => s.Tables).ToList();
+        var diff = SqlDiffEngine.CompareSchemas(tables, tables, conn.Profile.Dialect);
+        _sqlDiffPanel.DisplaySchemaDiff(diff);
     }
 
     private void UpdateActionButtonsVisibility()
@@ -1410,6 +1920,48 @@ public partial class MainWindow : Window
         if (panel is not null)
         {
             _dockLayout?.SetPanelVisible(panelId, !panel.IsVisible);
+        }
+    }
+
+    private void OnFindClicked(object? sender, RoutedEventArgs e) =>
+        _editorHost.OpenFindReplace(expandReplace: false);
+
+    private void OnReplaceClicked(object? sender, RoutedEventArgs e) =>
+        _editorHost.OpenFindReplace(expandReplace: true);
+
+    private async void OnSearchEverywhereClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_isSearchDialogOpen)
+        {
+            return;
+        }
+
+        var root = _workspaceContext?.RootPath;
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+        {
+            StatusBarText.Text = "Open a folder or solution to search across the codebase.";
+            return;
+        }
+
+        _isSearchDialogOpen = true;
+        try
+        {
+            var dialog = new SearchEverywhereDialog(_searchService, root, _languageProviders);
+            var selected = await dialog.ShowDialog<WorkspaceSearchResult?>(this);
+            if (selected is null)
+            {
+                return;
+            }
+
+            await _editorHost.OpenFileAsync(selected.FilePath);
+            if (selected.Line > 0)
+            {
+                _editorHost.Editor.GoToLine(selected.Line, Math.Max(1, selected.Column));
+            }
+        }
+        finally
+        {
+            _isSearchDialogOpen = false;
         }
     }
 

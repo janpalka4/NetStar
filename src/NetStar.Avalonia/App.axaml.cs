@@ -16,6 +16,7 @@ using NetStar.Core.Launch;
 using NetStar.Core.Localization;
 using NetStar.Core.Plugins;
 using NetStar.Core.Settings;
+using NetStar.Core.Sql;
 using NetStar.Core.Tasks;
 using NetStar.Core.Themes;
 using NetStar.Core.Workspace;
@@ -103,6 +104,7 @@ public partial class App : Application
         var debugService = new DebugService(launchService);
         var callHierarchyProviders = new List<ICallHierarchyProvider>();
         var projectTemplateService = new ProjectTemplateService();
+        var databaseService = new DatabaseConnectionService();
 
         commands.Register(new UiScaleCommand("ui.scale.increase", "Zvětšit měřítko UI", "Ctrl+OemPlus", s => s.IncreaseScale(), uiSettings));
         commands.Register(new UiScaleCommand("ui.scale.decrease", "Zmenšit měřítko UI", "Ctrl+OemMinus", s => s.DecreaseScale(), uiSettings));
@@ -142,7 +144,8 @@ public partial class App : Application
                     launchService,
                     debugService,
                     callHierarchyProviders,
-                    projectTemplateService);
+                    projectTemplateService,
+                    databaseService);
                 plugin.Instance.Initialize(context);
             }
         }
@@ -186,7 +189,8 @@ public partial class App : Application
                 launchService,
                 debugService,
                 callHierarchyProviders,
-                projectTemplateService);
+                projectTemplateService,
+                databaseService);
             desktop.MainWindow = mainWindow;
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             mainWindow.Show();
@@ -210,7 +214,8 @@ public partial class App : Application
         LaunchService launchService,
         DebugService debugService,
         List<ICallHierarchyProvider> callHierarchyProviders,
-        ProjectTemplateService projectTemplateService) : IPluginContext
+        ProjectTemplateService projectTemplateService,
+        DatabaseConnectionService databaseService) : IPluginContext
     {
         public ICommandService Commands { get; } = commands;
         public IPluginCache Cache { get; } = cache;
@@ -218,6 +223,7 @@ public partial class App : Application
         public ILocalizationService? Localization { get; } = localization;
         public IBackgroundTaskService? Tasks { get; } = tasks;
         public IWorkspaceContext? Workspace { get; } = workspace;
+        public IDatabaseCatalogProvider? DatabaseCatalog { get; } = databaseService;
 
         public void RegisterLanguageProvider(ILanguageProvider provider)
         {
@@ -247,6 +253,11 @@ public partial class App : Application
         public void RegisterProjectTemplateProvider(IProjectTemplateProvider provider)
         {
             projectTemplateService.Register(provider);
+        }
+
+        public void RegisterDatabaseProvider(IDatabaseProvider provider)
+        {
+            databaseService.Register(provider);
         }
     }
 }

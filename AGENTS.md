@@ -113,6 +113,10 @@ Uživatelské rozhraní v `NetStar.Avalonia` se vizuálně a strukturálně ří
 ### Principy shadcn v Avalonia UI
 - **Sémantické tokeny místo konkrétních barev**: V XAML šablonách, stylech i vlastním renderingu (`EditorControl`) je **zakázáno** používat natvrdo zapsané hex barvy nebo `Brushes.*`. Vždy používej sémantické klíče přes `{DynamicResource ...}`, aby šlo motiv přepnout za běhu bez restartu aplikace.
 - **Konzistentní komponenty a tvarosloví**: Preferuj čistý, minimalistický vzhled (jasná hierarchie přes kontrasty povrchů a tenké ohraničení `border` místo těžkých stínů), jednotné zaoblení (`radius`), konzistentní stavy (`hover`, `focus`, `active`, `disabled`) a sdílené styly v `NetStar.Avalonia/Styles/` a `NetStar.Avalonia/Controls/`.
+- **Pravidlo pro tlačítka (Button alignment & height)**:
+  - V XAML i v code-behind u tlačítek **vždy** zajišťuj `VerticalContentAlignment="Center"` (a u krátkých/ikonových tlačítek i `HorizontalContentAlignment="Center"`), aby text nesedal k horní hraně.
+  - Nenastavuj zbytečně nízkou pevnou `Height` (např. `22–24px`), která se bije s paddingem stylů `Button.primary` / `Button.secondary` / `Button.ghost`; raději použij `MinHeight` a přiměřený vertikální `Padding`.
+  - V `:disabled` stavu nesmí `ghost` tlačítko spadnout do výchozího šedého Fluent pozadí — musí si zachovat průhledné pozadí a tlumený `Foreground`/`Opacity`.
 - **Oddělení vzhledu od logiky**: Komponenty nesmí obsahovat vlastní paletu ani předpokládat konkrétní motiv (např. vždy tmavý).
 
 ### Rozdělení odpovědností (architektura motivů)

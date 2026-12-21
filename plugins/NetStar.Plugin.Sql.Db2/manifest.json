@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.sql.db2",
+  "name": "IBM Db2 SQL Driver (Optional)",
+  "version": "0.1.0",
+  "entryAssembly": "Net.IBM.Data.Db2.dll"
+}

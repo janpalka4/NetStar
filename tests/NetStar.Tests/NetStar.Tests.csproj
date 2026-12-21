@@ -29,6 +29,7 @@
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.Csv\NetStar.Plugin.Csv.csproj" />
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.GitUtils\NetStar.Plugin.GitUtils.csproj" />
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.Xaml\NetStar.Plugin.Xaml.csproj" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.Sql\NetStar.Plugin.Sql.csproj" />
   </ItemGroup>
 
 </Project>

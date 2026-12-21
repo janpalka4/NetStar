@@ -25,6 +25,7 @@ public partial class EditorHostControl : UserControl
     private readonly DebugExceptionHelperPopup _exceptionHelperPopup = new();
     private DebugService? _debugService;
     private LanguageProviderRegistry? _languageProviders;
+    private Func<string?>? _workspaceRootProvider;
     private TextDocument? _activeDocument;
     private bool _previewEnabled;
     private IReadOnlyList<DocumentSymbolItem> _navTypes = [];
@@ -35,6 +36,14 @@ public partial class EditorHostControl : UserControl
     private CancellationTokenSource? _referencesCts;
     private readonly Stack<(string? FilePath, int Line, int Column)> _navigationBackStack = new();
     private bool _isNavigatingBack;
+
+    public void AttachWorkspaceRootProvider(Func<string?> provider) => _workspaceRootProvider = provider;
+
+    public void OpenFindReplace(bool expandReplace)
+    {
+        var selected = Editor.GetSelectedText();
+        FindReplacePanel.Open(expandReplace, selected);
+    }
 
     public CodeEditorControl EditorControl => Editor;
     public MinimapControl MinimapControl => Minimap;
@@ -47,6 +56,12 @@ public partial class EditorHostControl : UserControl
     public event EventHandler<string>? StatusMessage;
     public event EventHandler<(TextDocument Document, DockZone Zone)>? DocumentDockRequested;
     public event EventHandler<string>? SendExceptionToStackTraceRequested;
+    public event EventHandler? SqlRunRequested;
+    public event EventHandler? SqlDescribeRequested;
+    public event EventHandler? SqlCancelRequested;
+    public event EventHandler? SqlFormatRequested;
+    public event EventHandler<string>? ScratchRunRequested;
+    private DispatcherTimer? _sqlSpinnerTimer;
 
     public EditorHostControl()
     {
@@ -66,6 +81,53 @@ public partial class EditorHostControl : UserControl
         _exceptionHelperPopup.LayoutUpdatedRequested += (_, _) => Dispatcher.UIThread.Post(RepositionExceptionHelper);
         _exceptionHelperPopup.SendToStackTraceExplorerRequested += (_, text) => SendExceptionToStackTraceRequested?.Invoke(this, text);
         ActiveDocumentChanged += (_, _) => UpdateExceptionHelperVisibility();
+        FindReplacePanel.Attach(
+            getWorkspaceRoot: () => _workspaceRootProvider?.Invoke(),
+            getActiveDocument: () => _activeDocument,
+            getOpenDocuments: () =>
+            {
+                var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var open in _openDocuments)
+                {
+                    if (!string.IsNullOrEmpty(open.FilePath))
+                    {
+                        map[open.FilePath] = open.GetText();
+                    }
+                }
+                return map;
+            },
+            applyPendingReplacements: async pending =>
+            {
+                var previousActive = _activeDocument;
+                foreach (var item in pending)
+                {
+                    var targetDoc = string.IsNullOrEmpty(item.FilePath)
+                        ? _activeDocument
+                        : _openDocuments.FirstOrDefault(d =>
+                            string.Equals(d.FilePath, item.FilePath, StringComparison.OrdinalIgnoreCase));
+
+                    if (targetDoc is null && !string.IsNullOrEmpty(item.FilePath))
+                    {
+                        await OpenFileAsync(item.FilePath);
+                        targetDoc = _openDocuments.FirstOrDefault(d =>
+                            string.Equals(d.FilePath, item.FilePath, StringComparison.OrdinalIgnoreCase));
+                    }
+
+                    targetDoc?.Replace(0, targetDoc.Length, item.UpdatedText);
+                }
+
+                if (previousActive is not null && _openDocuments.Contains(previousActive))
+                {
+                    ActivateDocument(previousActive);
+                }
+                RebuildTabs();
+            },
+            selectInActiveEditor: (offset, length) => Editor.SelectRange(offset, length),
+            navigateToMatch: async (filePath, offset, length) =>
+            {
+                await OpenFileAsync(filePath);
+                Editor.SelectRange(offset, length);
+            });
         Editor.LineMarkersChanged += (_, markers) =>
             Minimap.SetLineMarkers(markers);
         Editor.CaretPositionChanged += (_, pos) =>
@@ -97,6 +159,26 @@ public partial class EditorHostControl : UserControl
         MemberNavComboBox.SelectionChanged += OnMemberNavSelectionChanged;
 
         PreviewToggleButton.Click += (_, _) => TogglePreview();
+        SqlRunButton.Click += (_, _) => SqlRunRequested?.Invoke(this, EventArgs.Empty);
+        SqlDescribeButton.Click += (_, _) => SqlDescribeRequested?.Invoke(this, EventArgs.Empty);
+        SqlCancelButton.Click += (_, _) => SqlCancelRequested?.Invoke(this, EventArgs.Empty);
+        ScratchRunButton.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(_activeDocument?.FilePath))
+            {
+                ScratchRunRequested?.Invoke(this, _activeDocument.FilePath);
+            }
+        };
+        KeyDown += (_, e) =>
+        {
+            if (SqlToolbarBorder.IsVisible &&
+                e.Key == global::Avalonia.Input.Key.F &&
+                e.KeyModifiers == (global::Avalonia.Input.KeyModifiers.Alt | global::Avalonia.Input.KeyModifiers.Shift))
+            {
+                SqlFormatRequested?.Invoke(this, EventArgs.Empty);
+                e.Handled = true;
+            }
+        };
 
         Minimap.ScrollFractionRequested += (_, fraction) =>
             Editor.ScrollToFraction(fraction);
@@ -195,6 +277,59 @@ public partial class EditorHostControl : UserControl
             lineHeight,
             EditorOverlayCanvas.Bounds.Width,
             EditorOverlayCanvas.Bounds.Height);
+    }
+
+    public void SetSqlConnectionStatus(string text)
+    {
+        SqlConnectionStatusText.Text = text;
+    }
+
+    public void SetSqlBusy(bool isBusy)
+    {
+        SqlRunButton.IsEnabled = !isBusy;
+        SqlDescribeButton.IsEnabled = !isBusy;
+        SqlSpinnerHost.IsVisible = isBusy;
+        SqlCancelButton.IsVisible = isBusy;
+
+        if (isBusy)
+        {
+            if (_sqlSpinnerTimer is null)
+            {
+                _sqlSpinnerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+                _sqlSpinnerTimer.Tick += (_, _) =>
+                {
+                    if (SqlSpinnerPath.RenderTransform is RotateTransform rt)
+                    {
+                        rt.Angle = (rt.Angle + 15) % 360;
+                    }
+                };
+            }
+
+            _sqlSpinnerTimer.Start();
+        }
+        else
+        {
+            _sqlSpinnerTimer?.Stop();
+            if (SqlSpinnerPath.RenderTransform is RotateTransform rt)
+            {
+                rt.Angle = 0;
+            }
+        }
+    }
+
+    private void UpdateSqlToolbarVisibility(TextDocument? document)
+    {
+        var ext = Path.GetExtension(document?.FilePath)?.ToLowerInvariant();
+        var isSql = ext is ".sql" or ".pgsql" or ".psql" or ".tsql" or ".plsql" or ".pks" or ".pkb" or ".mysql" or ".sqlite" or ".db2";
+        var normalizedPath = document?.FilePath?.Replace('\\', '/') ?? string.Empty;
+        var isCSharpScratch = ext == ".cs" && normalizedPath.Contains("/scratches/", StringComparison.OrdinalIgnoreCase);
+
+        SqlToolbarBorder.IsVisible = isSql;
+        ScratchToolbarBorder.IsVisible = isCSharpScratch;
+        if (isSql || isCSharpScratch)
+        {
+            NavigationBarBorder.IsVisible = false;
+        }
     }
 
     public async Task OpenFileAsync(string filePath, CancellationToken cancellationToken = default)
@@ -358,10 +493,13 @@ public partial class EditorHostControl : UserControl
         {
             UpdatePreviewAvailability();
             ScheduleNavigationRefresh(immediate: true);
+            UpdateSqlToolbarVisibility(document);
         }
         else
         {
             NavigationBarBorder.IsVisible = false;
+            SqlToolbarBorder.IsVisible = false;
+            ScratchToolbarBorder.IsVisible = false;
         }
 
         RebuildTabs();

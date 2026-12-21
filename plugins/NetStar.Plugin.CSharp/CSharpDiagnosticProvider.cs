@@ -32,8 +32,9 @@ public sealed class CSharpDiagnosticProvider : IDiagnosticProvider
 
         var items = new List<DiagnosticItem>();
         var seen = new HashSet<(string Id, int Start, int Length, SdkSeverity Severity)>();
+        var isScratch = IsScratchFile(document.FilePath);
 
-        if (EnableSemanticDiagnostics)
+        if (EnableSemanticDiagnostics && !isScratch)
         {
             var semanticModel = await roslynDocument.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
             if (semanticModel is not null)
@@ -52,6 +53,17 @@ public sealed class CSharpDiagnosticProvider : IDiagnosticProvider
 
         items.Sort(CompareDiagnostics);
         return new DiagnosticResult(version, items);
+    }
+
+    private static bool IsScratchFile(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return false;
+        }
+
+        var normalized = filePath.Replace('\\', '/');
+        return normalized.Contains("/scratches/", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AddDiagnostics(

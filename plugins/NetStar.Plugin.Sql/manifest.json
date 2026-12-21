@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.sql",
+  "name": "SQL Explorer & Query Editor",
+  "version": "0.1.0",
+  "entryAssembly": "NetStar.Plugin.Sql.dll"
+}

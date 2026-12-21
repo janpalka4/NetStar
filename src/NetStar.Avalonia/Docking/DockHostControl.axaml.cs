@@ -321,9 +321,18 @@ public partial class DockHostControl : UserControl
 
         var tabScroll = new ScrollViewer
         {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Content = tabStrip
+        };
+        tabScroll.PointerWheelChanged += (_, e) =>
+        {
+            var delta = Math.Abs(e.Delta.X) > 0.01 ? e.Delta.X : e.Delta.Y;
+            if (Math.Abs(delta) > 0.01)
+            {
+                tabScroll.Offset = new Vector(Math.Max(0, tabScroll.Offset.X - delta * 36), 0);
+                e.Handled = true;
+            }
         };
         Grid.SetColumn(tabScroll, 0);
         headerGrid.Children.Add(tabScroll);

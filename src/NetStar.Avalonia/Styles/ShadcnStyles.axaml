@@ -35,10 +35,18 @@
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="14,8" />
     <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
   <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
     <Setter Property="Opacity" Value="0.9" />
+  </Style>
+  <Style Selector="Button.primary:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Theme.Secondary}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.MutedForeground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}" />
+    <Setter Property="Opacity" Value="0.6" />
   </Style>
 
   <Style Selector="Button.secondary">
@@ -49,10 +57,18 @@
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="14,8" />
     <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
   <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Theme.Accent}" />
+  </Style>
+  <Style Selector="Button.secondary:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Theme.Secondary}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.MutedForeground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}" />
+    <Setter Property="Opacity" Value="0.55" />
   </Style>
 
   <Style Selector="Button.ghost">
@@ -61,10 +77,17 @@
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="10,6" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
   <Style Selector="Button.ghost:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Theme.Accent}" />
+  </Style>
+  <Style Selector="Button.ghost:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.MutedForeground}" />
+    <Setter Property="Opacity" Value="0.5" />
   </Style>
 
   <Style Selector="Button.action-card">

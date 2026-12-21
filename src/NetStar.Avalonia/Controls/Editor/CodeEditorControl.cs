@@ -398,6 +398,32 @@ public sealed class CodeEditorControl : Control
             : expr;
     }
 
+    public void SelectRange(int startOffset, int length)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        var start = Math.Clamp(startOffset, 0, _document.Length);
+        var end = Math.Clamp(startOffset + Math.Max(0, length), start, _document.Length);
+        _selectionAnchor = end > start ? start : -1;
+        _caretOffset = end;
+
+        var lineIdx = _document.GetLineFromOffset(start);
+        var targetY = GetLineTopY(lineIdx);
+        if (targetY < _verticalOffset || targetY + _lineHeight > _verticalOffset + Bounds.Height)
+        {
+            _verticalOffset = Math.Max(0, targetY - Bounds.Height * 0.35);
+            ClampScrollOffsets();
+        }
+
+        ResetCaretBlink();
+        EmitCaretPosition();
+        ViewportChanged?.Invoke(this, EventArgs.Empty);
+        InvalidateVisual();
+    }
+
     public void GoToLine(int line, int column = 1)
     {
         if (_document is null || _document.LineCount == 0)
@@ -436,6 +462,15 @@ public sealed class CodeEditorControl : Control
 
     public TextDocument? Document => _document;
     public int CaretOffset => _caretOffset;
+    public string GetSelectedText()
+    {
+        if (_document is null || !TryGetSelectionRange(out var start, out var end))
+        {
+            return string.Empty;
+        }
+
+        return _document.GetText(start, end - start);
+    }
     public double VerticalOffset => _verticalOffset;
     public double HorizontalOffset => _horizontalOffset;
 
