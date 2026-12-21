@@ -32,6 +32,8 @@ public partial class SolutionExplorerControl : UserControl
     {
         InitializeComponent();
         ExplorerTree.ItemsSource = _roots;
+        ExplorerTree.AddHandler(PointerPressedEvent, OnTreePointerPressed, RoutingStrategies.Tunnel);
+        ExplorerTree.AddHandler(KeyDownEvent, OnTreeKeyDown, RoutingStrategies.Tunnel);
     }
 
     public void Initialize(ExplorerService explorerService, IThemeService themeService)
@@ -400,7 +402,7 @@ public partial class SolutionExplorerControl : UserControl
 
         ExplorerTree.SelectedItem = vm;
         var menu = BuildContextMenu(vm);
-        item.ContextMenu = menu;
+        menu.Placement = PlacementMode.Pointer;
         menu.Open(item);
         e.Handled = true;
     }
