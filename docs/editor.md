@@ -58,3 +58,24 @@ When multiple documents are open, any document can be moved into its own dock zo
 - Right-click the document tab or click the `⋮` button in `EditorHostControl`, then choose **Dock Left**, **Dock Right**, **Dock Bottom**, or **Float Window**.
 - The document becomes a dynamic panel prefixed with `doc:` (`DockLayoutService.DocumentPanelPrefix`), keeping its `TextDocument` and minimap, and can be moved freely between dock leaves or split recursively.
 - Use the `⋯` / context menu to **Return to Editor**, or close it with `×`. Dynamic `doc:` panels are not persisted to `dock-layout.json`.
+
+
+## Navigation Bar (Type / Member) and Ctrl+Click Go to Definition
+
+- **`IDocumentSymbolProvider`** (`NetStar.Sdk`) provides a hierarchical outline of types (`Class`, `Interface`, `Struct`, `Record`, `Enum`, `Delegate`) and members (`Method`, `Constructor`, `Property`, `Event`, `Field`) for the active document.
+  - `EditorHostControl` displays a minimal shadcn-styled navigation bar between the tab bar and editor area whenever the active provider exposes symbols.
+  - Selecting a type or member jumps straight to its declaration line and column; moving the caret keeps both dropdowns synchronized.
+- **`IDefinitionProvider`** (`NetStar.Sdk`) resolves the source `DefinitionLocation(FilePath, Line, Column, SymbolName)` for the symbol under a document offset.
+  - `CodeEditorControl` emits `DefinitionRequested` on `Ctrl+Click` (or `Cmd+Click` on macOS).
+  - `EditorHostControl` opens the target file in a tab (reusing it if already open) and navigates to the definition line and column.
+- Implemented for C# in `CSharpDocumentSymbolProvider` and `CSharpDefinitionProvider` (`NetStar.Plugin.CSharp`).
+- **`IImplementationProvider`** (`NetStar.Sdk`) finds concrete implementations of interface types, interface members (methods, properties, events), and overrides of abstract/virtual members.
+  - Triggered via **`Ctrl+F12`** or the editor right-click context menu (**Show Implementations**).
+  - Opens the single implementation directly, or displays a picker menu when multiple implementations exist.
+  - Implemented for C# in `CSharpImplementationProvider`.
+- **`IReferencesProvider`** (`NetStar.Sdk`) finds all usages (references) of a symbol across the workspace.
+  - Shown as a side-by-side CodeLens link (`Show usages`) above types and members (`Method`, `Property`, `Event`), via **`Ctrl+Shift+F12`**, or from the right-click context menu.
+  - Implemented for C# in `CSharpReferencesProvider`.
+- **Navigate Back (`Ctrl+-`)**:
+  - `EditorHostControl` maintains a cursor navigation history stack pushed before Go to Definition, Show Implementations, Show Usages, and navigation bar jumps.
+  - Pressing `Ctrl+-` (handles `Key.OemMinus`, numpad `Key.Subtract`, and CZ QWERTZ `Ctrl+Shift+Key.OemQuestion`) returns to the previous file, line, and column.

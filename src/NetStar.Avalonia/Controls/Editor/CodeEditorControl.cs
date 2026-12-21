@@ -18,6 +18,19 @@ namespace NetStar.Avalonia.Controls.Editor;
 /// V jádru vykresluje čistý text s čísly řádků, kurzorem a výběrem; zároveň poskytuje
 /// připravené vrstvy pro syntax highlighting, diagnostiku, auto-completion a hover tipy z pluginů.
 /// </summary>
+public enum CodeLensAction
+{
+    Implementations,
+    References
+}
+
+public sealed record CodeLensItem(
+    int Line,
+    int Column,
+    string Label,
+    int TargetOffset,
+    CodeLensAction Action = CodeLensAction.Implementations);
+
 public sealed class CodeEditorControl : Control
 {
     private const double BreakpointColumnWidth = 18;
@@ -55,6 +68,72 @@ public sealed class CodeEditorControl : Control
     private IReadOnlyList<HighlightSpan> _highlightSpans = [];
     private IReadOnlyList<InlayHint> _inlayHints = [];
     private IReadOnlyList<DiagnosticItem> _diagnostics = [];
+    private readonly List<CodeLensItem> _codeLensItems = [];
+    private readonly HashSet<int> _codeLensLines = [];
+    private readonly List<(Rect Bounds, CodeLensItem Item, int Index)> _codeLensHitTargets = [];
+    private int _hoveredCodeLensIndex = -1;
+
+    private double CodeLensHeight => Math.Max(15, Math.Ceiling(_fontSize * 1.15));
+
+    private double GetLineTopY(int lineIndex)
+    {
+        if (lineIndex <= 0)
+        {
+            return _codeLensLines.Contains(0) ? CodeLensHeight : 0;
+        }
+
+        if (_codeLensLines.Count == 0)
+        {
+            return lineIndex * _lineHeight;
+        }
+
+        var lensCount = 0;
+        foreach (var lensLine in _codeLensLines)
+        {
+            if (lensLine <= lineIndex)
+            {
+                lensCount++;
+            }
+        }
+
+        return lineIndex * _lineHeight + lensCount * CodeLensHeight;
+    }
+
+    private int GetLineIndexFromDocumentY(double docY)
+    {
+        if (_document is null || _document.LineCount <= 0)
+        {
+            return 0;
+        }
+
+        if (docY <= 0)
+        {
+            return 0;
+        }
+
+        if (_codeLensLines.Count == 0)
+        {
+            return Math.Clamp((int)Math.Floor(docY / _lineHeight), 0, _document.LineCount - 1);
+        }
+
+        var y = 0.0;
+        var count = _document.LineCount;
+        for (var line = 0; line < count; line++)
+        {
+            if (_codeLensLines.Contains(line))
+            {
+                y += CodeLensHeight;
+            }
+
+            y += _lineHeight;
+            if (docY < y)
+            {
+                return line;
+            }
+        }
+
+        return count - 1;
+    }
     private IReadOnlyList<CompletionItem> _completionItems = [];
     private string? _hoverTipText;
     private Point _hoverTipPosition;
@@ -320,7 +399,7 @@ public sealed class CodeEditorControl : Control
         _caretOffset = lineStart + colOffset;
         _selectionAnchor = -1;
 
-        var targetY = lineIdx * _lineHeight;
+        var targetY = GetLineTopY(lineIdx);
         if (targetY < _verticalOffset || targetY + _lineHeight > _verticalOffset + Bounds.Height)
         {
             _verticalOffset = Math.Max(0, targetY - Bounds.Height * 0.35);
@@ -347,7 +426,7 @@ public sealed class CodeEditorControl : Control
     public double VerticalOffset => _verticalOffset;
     public double HorizontalOffset => _horizontalOffset;
 
-    public int FirstVisibleLine => _lineHeight > 0 ? Math.Max(0, (int)Math.Floor(_verticalOffset / _lineHeight)) : 0;
+    public int FirstVisibleLine => _document is null ? 0 : GetLineIndexFromDocumentY(_verticalOffset);
     public int VisibleLineCount => _lineHeight > 0 ? Math.Max(1, (int)Math.Ceiling(Bounds.Height / _lineHeight)) : 1;
 
     public event EventHandler? ViewportChanged;
@@ -356,6 +435,10 @@ public sealed class CodeEditorControl : Control
     public event EventHandler<IReadOnlyDictionary<int, DiagnosticSeverity>>? LineMarkersChanged;
     public event EventHandler<TextDocument>? DocumentModified;
     public event EventHandler<(TextDocument Document, int Position, bool IsExplicit)>? CompletionRequested;
+    public event EventHandler<(TextDocument Document, int Position)>? DefinitionRequested;
+    public event EventHandler<(TextDocument Document, int Position)>? ImplementationsRequested;
+    public event EventHandler<(TextDocument Document, int Position)>? ReferencesRequested;
+    public event EventHandler? NavigateBackRequested;
     public event EventHandler<(TextDocument Document, int Position)>? SignatureHelpRequested;
     public event EventHandler<(TextDocument Document, int Position)>? CodeActionsRequested;
 
@@ -516,6 +599,28 @@ public sealed class CodeEditorControl : Control
         InvalidateVisual();
     }
 
+    public void SetCodeLensItems(IReadOnlyList<CodeLensItem>? items)
+    {
+        _codeLensItems.Clear();
+        _codeLensLines.Clear();
+        _codeLensHitTargets.Clear();
+        _hoveredCodeLensIndex = -1;
+        if (items is not null && items.Count > 0)
+        {
+            _codeLensItems.AddRange(items);
+            foreach (var item in items)
+            {
+                var lineIdx = item.Line - 1;
+                if (lineIdx >= 0)
+                {
+                    _codeLensLines.Add(lineIdx);
+                }
+            }
+        }
+
+        InvalidateVisual();
+    }
+
     /// <summary>
     /// Plugin API: zobrazí položky auto-completion popupu u aktuálního kurzoru.
     /// </summary>
@@ -627,6 +732,22 @@ public sealed class CodeEditorControl : Control
         var prefixStart = FindIdentifierPrefixStart(_document, _caretOffset);
         var replaceLen = Math.Max(0, _caretOffset - prefixStart);
 
+        // V markup jazycích (AXAML / XAML / XML / HTML / Razor) po vložení atributu `Attr=""`
+        // přesuneme kurzor doprostřed uvozovek a rovnou nabídneme doplnění hodnoty.
+        // Pokud už za kurzorem následuje `=`, uvozovky nepřidáváme.
+        var placeCaretInsideQuotes = false;
+        if (IsMarkupLanguage(_document) && insertText.EndsWith("=\"\"", StringComparison.Ordinal))
+        {
+            if (_caretOffset < _document.Length && _document.GetText(_caretOffset, 1) == "=")
+            {
+                insertText = insertText[..^3];
+            }
+            else
+            {
+                placeCaretInsideQuotes = true;
+            }
+        }
+
         HideCompletion();
 
         if (replaceLen > 0)
@@ -638,7 +759,7 @@ public sealed class CodeEditorControl : Control
             _document.Insert(_caretOffset, insertText);
         }
 
-        _caretOffset = prefixStart + insertText.Length;
+        _caretOffset = prefixStart + insertText.Length - (placeCaretInsideQuotes ? 1 : 0);
 
         // Automatické doplnění `using <Namespace>;` (nebo `@using <Namespace>` v Razor souborech),
         // pokud položka pochází z dosud neimportovaného namespace.
@@ -654,6 +775,11 @@ public sealed class CodeEditorControl : Control
         EmitCaretPosition();
         DocumentModified?.Invoke(this, _document);
         InvalidateVisual();
+
+        if (placeCaretInsideQuotes)
+        {
+            CompletionRequested?.Invoke(this, (_document, _caretOffset, true));
+        }
     }
 
     private static bool IsRazorDocument(TextDocument document)
@@ -667,6 +793,20 @@ public sealed class CodeEditorControl : Control
         return !string.IsNullOrEmpty(path) &&
                (path.EndsWith(".razor", StringComparison.OrdinalIgnoreCase) ||
                 path.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsMarkupDocument(TextDocument document)
+    {
+        if (document.LanguageId is "xaml" or "xml")
+        {
+            return true;
+        }
+
+        var path = document.FilePath;
+        return !string.IsNullOrEmpty(path) &&
+               (path.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith(".axaml", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool IsRazorHeaderDirective(string trimmedLine)
@@ -1036,7 +1176,7 @@ public sealed class CodeEditorControl : Control
             return 0;
         }
 
-        var totalHeight = _document.LineCount * _lineHeight;
+        var totalHeight = _document.LineCount * _lineHeight + _codeLensLines.Count * CodeLensHeight;
         return Math.Max(0, totalHeight - Math.Max(0, Bounds.Height - _lineHeight));
     }
 
@@ -1082,6 +1222,99 @@ public sealed class CodeEditorControl : Control
         _horizontalOffset = _wordWrap
             ? 0
             : Math.Clamp(_horizontalOffset, 0, GetMaxHorizontalOffset());
+    }
+
+    private void DrawCodeLensItems(
+        DrawingContext context,
+        double textOriginX,
+        double gutterWidth,
+        double width,
+        double height)
+    {
+        _codeLensHitTargets.Clear();
+        if (_document is null || _codeLensItems.Count == 0)
+        {
+            return;
+        }
+
+        var lensFontSize = Math.Max(9.5, _fontSize * 0.78);
+        var defaultBrush = _gutterForegroundBrush ?? _foregroundBrush;
+        var hoverBrush = ResolveBrush("Token.Syntax.Type") ?? _foregroundBrush;
+        var itemIndex = 0;
+
+        foreach (var lineGroup in _codeLensItems.GroupBy(i => i.Line))
+        {
+            var lineIdx = lineGroup.Key - 1;
+            if (lineIdx < 0 || lineIdx >= _document.LineCount)
+            {
+                itemIndex += lineGroup.Count();
+                continue;
+            }
+
+            var declY = GetLineTopY(lineIdx) - _verticalOffset;
+            if (declY + _lineHeight < -CodeLensHeight || declY - CodeLensHeight > height)
+            {
+                itemIndex += lineGroup.Count();
+                continue;
+            }
+
+            var lineText = _document.GetLine(lineIdx);
+            var indentLen = 0;
+            while (indentLen < lineText.Length && (lineText[indentLen] == ' ' || lineText[indentLen] == '\t'))
+            {
+                indentLen++;
+            }
+
+            var lineStartOffset = _document.GetLineStartOffset(lineIdx);
+            var currentX = textOriginX + MeasureColumnX(lineText, lineStartOffset, indentLen) - _horizontalOffset;
+            if (currentX < gutterWidth)
+            {
+                currentX = gutterWidth + 6;
+            }
+
+            var isFirstInLine = true;
+            foreach (var item in lineGroup)
+            {
+                var thisIndex = itemIndex++;
+                if (!isFirstInLine)
+                {
+                    var sepText = new FormattedText(
+                        "  ·  ",
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        _typeface,
+                        lensFontSize,
+                        defaultBrush);
+                    var sepY = declY - CodeLensHeight + Math.Max(0, (CodeLensHeight - sepText.Height) * 0.5);
+                    if (sepY + sepText.Height >= 0 && sepY <= height && currentX <= width)
+                    {
+                        context.DrawText(sepText, new Point(currentX, sepY));
+                    }
+
+                    currentX += sepText.Width;
+                }
+
+                isFirstInLine = false;
+                var isHovered = thisIndex == _hoveredCodeLensIndex;
+                var ft = new FormattedText(
+                    item.Label,
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    _typeface,
+                    lensFontSize,
+                    isHovered ? hoverBrush : defaultBrush);
+
+                var y = declY - CodeLensHeight + Math.Max(0, (CodeLensHeight - ft.Height) * 0.5);
+                if (y + ft.Height >= 0 && y <= height && currentX <= width)
+                {
+                    var rect = new Rect(currentX, y, ft.Width, ft.Height);
+                    context.DrawText(ft, new Point(rect.X, rect.Y));
+                    _codeLensHitTargets.Add((rect, item, thisIndex));
+                }
+
+                currentX += ft.Width;
+            }
+        }
     }
 
     private void DrawHorizontalScrollbar(DrawingContext context, double width, double height, double textOriginX)
@@ -1170,10 +1403,15 @@ public sealed class CodeEditorControl : Control
             ? Math.Max(10, (int)Math.Floor(Math.Max(0, width - textOriginX - 16) / _charWidth))
             : int.MaxValue;
 
-        var currentVisualY = firstLine * _lineHeight - _verticalOffset;
+        var currentVisualY = GetLineTopY(firstLine) - _verticalOffset;
         for (var lineIndex = firstLine; lineIndex <= lastLine; lineIndex++)
         {
-            var y = _wordWrap ? currentVisualY : lineIndex * _lineHeight - _verticalOffset;
+            if (_wordWrap && lineIndex > firstLine && _codeLensLines.Contains(lineIndex))
+            {
+                currentVisualY += CodeLensHeight;
+            }
+
+            var y = _wordWrap ? currentVisualY : GetLineTopY(lineIndex) - _verticalOffset;
             if ((!_wordWrap && y + _lineHeight < 0) || y > height)
             {
                 continue;
@@ -1405,6 +1643,9 @@ public sealed class CodeEditorControl : Control
             }
         }
 
+        // CodeLens odkazy nad deklaracemi (např. "Show implementations" nad metodami v interfacu).
+        DrawCodeLensItems(context, textOriginX, gutterWidth, width, height);
+
         // Vodorovný scrollbar (jen když není zapnutý Word Wrap).
         DrawHorizontalScrollbar(context, width, height, textOriginX);
 
@@ -1413,7 +1654,7 @@ public sealed class CodeEditorControl : Control
         {
             var caretLineStart = _document.GetLineStartOffset(caretLine);
             var caretLineText = _document.GetLine(caretLine);
-            DrawCompletionPopup(context, textOriginX + MeasureColumnX(caretLineText, caretLineStart, caretCol) - _horizontalOffset, (caretLine + 1) * _lineHeight - _verticalOffset);
+            DrawCompletionPopup(context, textOriginX + MeasureColumnX(caretLineText, caretLineStart, caretCol) - _horizontalOffset, GetLineTopY(caretLine) + _lineHeight - _verticalOffset);
         }
 
         if (_signatureHelp is not null && !string.IsNullOrWhiteSpace(_signatureHelp.Signature))
@@ -1424,7 +1665,7 @@ public sealed class CodeEditorControl : Control
                 context,
                 _signatureHelp,
                 textOriginX + MeasureColumnX(caretLineText, caretLineStart, caretCol) - _horizontalOffset,
-                caretLine * _lineHeight - _verticalOffset);
+                GetLineTopY(caretLine) - _verticalOffset);
         }
 
         if (_codeActions.Count > 0)
@@ -1434,7 +1675,7 @@ public sealed class CodeEditorControl : Control
             DrawCodeActionsPopup(
                 context,
                 textOriginX + MeasureColumnX(caretLineText, caretLineStart, caretCol) - _horizontalOffset,
-                (caretLine + 1) * _lineHeight - _verticalOffset);
+                GetLineTopY(caretLine) + _lineHeight - _verticalOffset);
         }
 
         if (!string.IsNullOrWhiteSpace(_hoverTipText))
@@ -2035,6 +2276,33 @@ public sealed class CodeEditorControl : Control
         var point = e.GetPosition(this);
         HideDataTip();
 
+        // Kliknutí na CodeLens odkaz (např. "Show implementations" / "Show usages").
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && _codeLensHitTargets.Count > 0)
+        {
+            foreach (var (bounds, lens, _) in _codeLensHitTargets)
+            {
+                if (bounds.Contains(point))
+                {
+                    _caretOffset = Math.Clamp(lens.TargetOffset, 0, _document.Length);
+                    _selectionAnchor = -1;
+                    ResetCaretBlink();
+                    EmitCaretPosition();
+                    InvalidateVisual();
+                    if (lens.Action == CodeLensAction.References)
+                    {
+                        ReferencesRequested?.Invoke(this, (_document, lens.TargetOffset));
+                    }
+                    else
+                    {
+                        ImplementationsRequested?.Invoke(this, (_document, lens.TargetOffset));
+                    }
+
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
+
         if (!_wordWrap && _hScrollTrackRect.Width > 0 && _hScrollTrackRect.Contains(point))
         {
             var maxH = GetMaxHorizontalOffset();
@@ -2060,7 +2328,7 @@ public sealed class CodeEditorControl : Control
 
         if (point.X <= BreakpointColumnWidth && _debugService is not null && !string.IsNullOrWhiteSpace(_document.FilePath))
         {
-            var clickedLine = Math.Clamp((int)Math.Floor((point.Y + _verticalOffset) / _lineHeight) + 1, 1, Math.Max(1, _document.LineCount));
+            var clickedLine = GetLineIndexFromDocumentY(point.Y + _verticalOffset) + 1;
             _debugService.Breakpoints.ToggleBreakpoint(_document.FilePath, clickedLine);
             InvalidateVisual();
             e.Handled = true;
@@ -2072,6 +2340,20 @@ public sealed class CodeEditorControl : Control
         if (e.ClickCount >= 2)
         {
             SelectWordAt(offset);
+            e.Handled = true;
+            return;
+        }
+
+        // Ctrl+Click / Cmd+Click: přejít na definici symbolu (otevře cílový soubor v novém tabu).
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed &&
+            (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta)))
+        {
+            _caretOffset = offset;
+            _selectionAnchor = -1;
+            ResetCaretBlink();
+            EmitCaretPosition();
+            InvalidateVisual();
+            DefinitionRequested?.Invoke(this, (_document, offset));
             e.Handled = true;
             return;
         }
@@ -2124,6 +2406,30 @@ public sealed class CodeEditorControl : Control
             Cursor = HandCursor;
             HideHoverTip();
             HideDataTip();
+            return;
+        }
+
+        // Hover nad CodeLens odkazem.
+        var newHoveredLens = -1;
+        foreach (var (bounds, _, idx) in _codeLensHitTargets)
+        {
+            if (bounds.Contains(point))
+            {
+                newHoveredLens = idx;
+                break;
+            }
+        }
+
+        if (newHoveredLens != _hoveredCodeLensIndex)
+        {
+            _hoveredCodeLensIndex = newHoveredLens;
+            InvalidateVisual();
+        }
+
+        if (newHoveredLens >= 0)
+        {
+            Cursor = HandCursor;
+            HideHoverTip();
             return;
         }
 
@@ -2256,6 +2562,7 @@ public sealed class CodeEditorControl : Control
         if (string.Equals(lang, "html", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(lang, "razor", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(lang, "xml", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(lang, "xaml", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(lang, "xhtml", StringComparison.OrdinalIgnoreCase))
         {
             return true;
@@ -2268,6 +2575,7 @@ public sealed class CodeEditorControl : Control
                ext.Equals(".razor", StringComparison.OrdinalIgnoreCase) ||
                ext.Equals(".cshtml", StringComparison.OrdinalIgnoreCase) ||
                ext.Equals(".xml", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".xaml", StringComparison.OrdinalIgnoreCase) ||
                ext.Equals(".axaml", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -2492,6 +2800,10 @@ public sealed class CodeEditorControl : Control
             {
                 CompletionRequested?.Invoke(this, (_document, _caretOffset, ch == '.'));
             }
+            else if (IsMarkupDocument(_document) && ch is '<' or ':' or '{' or '/' or '"' or '=')
+            {
+                CompletionRequested?.Invoke(this, (_document, _caretOffset, true));
+            }
             else if (char.IsWhiteSpace(ch) || ch is ';' or ',' or ')' or ']' or '}' or '{' or '(')
             {
                 HideCompletion();
@@ -2515,6 +2827,23 @@ public sealed class CodeEditorControl : Control
 
         switch (e.Key)
         {
+            case Key.OemMinus when ctrl:
+            case Key.Subtract when ctrl:
+            case Key.OemQuestion when ctrl && shift:
+                HideCompletion();
+                NavigateBackRequested?.Invoke(this, EventArgs.Empty);
+                e.Handled = true;
+                break;
+            case Key.F12 when ctrl && shift:
+                HideCompletion();
+                ReferencesRequested?.Invoke(this, (_document, _caretOffset));
+                e.Handled = true;
+                break;
+            case Key.F12 when ctrl:
+                HideCompletion();
+                ImplementationsRequested?.Invoke(this, (_document, _caretOffset));
+                e.Handled = true;
+                break;
             case Key.Enter when alt:
                 HideCompletion();
                 CodeActionsRequested?.Invoke(this, (_document, _caretOffset));
@@ -3258,7 +3587,7 @@ public sealed class CodeEditorControl : Control
             return 0;
         }
 
-        var lineIndex = Math.Clamp((int)Math.Floor((point.Y + _verticalOffset) / _lineHeight), 0, Math.Max(0, _document.LineCount - 1));
+        var lineIndex = GetLineIndexFromDocumentY(point.Y + _verticalOffset);
         var lineStartOffset = _document.GetLineStartOffset(lineIndex);
         var lineText = _document.GetLine(lineIndex);
         var relativeX = point.X - GetTextOriginX() + _horizontalOffset;
@@ -3354,7 +3683,7 @@ public sealed class CodeEditorControl : Control
         }
 
         var (line, col) = _document.GetPosition(_caretOffset);
-        var caretY = line * _lineHeight;
+        var caretY = GetLineTopY(line);
         if (caretY < _verticalOffset)
         {
             _verticalOffset = caretY;

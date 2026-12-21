@@ -43,6 +43,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NetStar.Plugin.Csv", "plugi
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NetStar.Plugin.GitUtils", "plugins\NetStar.Plugin.GitUtils\NetStar.Plugin.GitUtils.csproj", "{67557582-3936-4B91-805A-63E13791DB10}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NetStar.Plugin.Xaml", "plugins\NetStar.Plugin.Xaml\NetStar.Plugin.Xaml.csproj", "{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -245,6 +247,18 @@ Global
 		{67557582-3936-4B91-805A-63E13791DB10}.Release|x64.Build.0 = Release|Any CPU
 		{67557582-3936-4B91-805A-63E13791DB10}.Release|x86.ActiveCfg = Release|Any CPU
 		{67557582-3936-4B91-805A-63E13791DB10}.Release|x86.Build.0 = Release|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Debug|x64.Build.0 = Debug|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Debug|x86.Build.0 = Debug|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Release|x64.ActiveCfg = Release|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Release|x64.Build.0 = Release|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Release|x86.ActiveCfg = Release|Any CPU
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -266,5 +280,6 @@ Global
 		{E7B96738-6022-4688-9E86-EE05F349E208} = {11111111-1111-1111-1111-111111111102}
 		{7176E010-BA5F-402C-B89A-D515028D3457} = {11111111-1111-1111-1111-111111111102}
 		{67557582-3936-4B91-805A-63E13791DB10} = {11111111-1111-1111-1111-111111111102}
+		{42D1C4C4-F5EA-4D22-B5DC-57DC0CD5F9C3} = {11111111-1111-1111-1111-111111111102}
 	EndGlobalSection
 EndGlobal

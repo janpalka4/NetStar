@@ -17,6 +17,10 @@ public sealed class CSharpLanguageProvider : ILanguageProvider
     public IInlayHintProvider? InlayHintProvider { get; }
     public ICodeActionProvider? CodeActionProvider { get; }
     public ICallHierarchyProvider? CallHierarchyProvider { get; }
+    public IDocumentSymbolProvider? DocumentSymbolProvider { get; }
+    public IDefinitionProvider? DefinitionProvider { get; }
+    public IImplementationProvider? ImplementationProvider { get; }
+    public IReferencesProvider? ReferencesProvider { get; }
 
     public CSharpLanguageProvider(
         CSharpSyntaxHighlighter syntaxHighlighter,
@@ -26,7 +30,11 @@ public sealed class CSharpLanguageProvider : ILanguageProvider
         CSharpSignatureHelpProvider? signatureHelpProvider = null,
         CSharpCodeActionProvider? codeActionProvider = null,
         CSharpDiagnosticProvider? diagnosticProvider = null,
-        CSharpCallHierarchyProvider? callHierarchyProvider = null)
+        CSharpCallHierarchyProvider? callHierarchyProvider = null,
+        CSharpDocumentSymbolProvider? documentSymbolProvider = null,
+        CSharpDefinitionProvider? definitionProvider = null,
+        CSharpImplementationProvider? implementationProvider = null,
+        CSharpReferencesProvider? referencesProvider = null)
     {
         SyntaxHighlightProvider = syntaxHighlighter ?? throw new ArgumentNullException(nameof(syntaxHighlighter));
         SemanticHighlightProvider = semanticHighlighter ?? throw new ArgumentNullException(nameof(semanticHighlighter));
@@ -36,5 +44,9 @@ public sealed class CSharpLanguageProvider : ILanguageProvider
         CodeActionProvider = codeActionProvider;
         DiagnosticProvider = diagnosticProvider;
         CallHierarchyProvider = callHierarchyProvider;
+        DocumentSymbolProvider = documentSymbolProvider;
+        DefinitionProvider = definitionProvider;
+        ImplementationProvider = implementationProvider;
+        ReferencesProvider = referencesProvider;
     }
 }

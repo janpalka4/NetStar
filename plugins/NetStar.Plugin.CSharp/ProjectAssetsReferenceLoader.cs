@@ -87,6 +87,36 @@ public static class ProjectAssetsReferenceLoader
         return !foundProject;
     }
 
+    public static bool SolutionUsesNullable(string solutionRoot)
+    {
+        if (string.IsNullOrWhiteSpace(solutionRoot) || !Directory.Exists(solutionRoot))
+        {
+            return true;
+        }
+
+        var foundProject = false;
+        foreach (var csproj in EnumerateProjectFiles(solutionRoot))
+        {
+            foundProject = true;
+            try
+            {
+                var text = File.ReadAllText(csproj);
+                if (text.Contains("<Nullable>enable</Nullable>", StringComparison.OrdinalIgnoreCase) ||
+                    text.Contains("<Nullable>warnings</Nullable>", StringComparison.OrdinalIgnoreCase) ||
+                    text.Contains("<Nullable>annotations</Nullable>", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                // Ignore unreadable project files.
+            }
+        }
+
+        return !foundProject;
+    }
+
     public static bool SolutionUsesWebSdk(string solutionRoot)
     {
         if (string.IsNullOrWhiteSpace(solutionRoot) || !Directory.Exists(solutionRoot))

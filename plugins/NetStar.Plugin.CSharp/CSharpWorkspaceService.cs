@@ -17,6 +17,7 @@ public sealed class CSharpWorkspaceService : IDisposable
     private readonly ProjectId _projectId;
     private readonly DocumentId _implicitUsingsDocumentId;
     private DocumentId? _razorStubsDocumentId;
+    private DocumentId? _xamlStubsDocumentId;
     private string? _solutionRoot;
     private IReadOnlyList<CompletionItem>? _cachedFrameworkComponents;
     private readonly IReadOnlyList<MetadataReference> _defaultReferences;
@@ -74,7 +75,9 @@ public sealed class CSharpWorkspaceService : IDisposable
             assemblyName: "NetStar.CSharp.Analysis",
             language: LanguageNames.CSharp,
             parseOptions: new CSharpParseOptions(LanguageVersion.Latest),
-            compilationOptions: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
+            compilationOptions: new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable),
             metadataReferences: _defaultReferences);
 
         _workspace.AddProject(projectInfo);
@@ -268,6 +271,19 @@ public sealed class CSharpWorkspaceService : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
 
             _solutionRoot = solutionRoot;
+            var useNullable = string.IsNullOrWhiteSpace(solutionRoot) ||
+                              ProjectAssetsReferenceLoader.SolutionUsesNullable(solutionRoot);
+            var targetNullable = useNullable ? NullableContextOptions.Enable : NullableContextOptions.Disable;
+            var currentProject = _workspace.CurrentSolution.GetProject(_projectId);
+            if (currentProject?.CompilationOptions is CSharpCompilationOptions csharpOpts &&
+                csharpOpts.NullableContextOptions != targetNullable)
+            {
+                var updatedOptions = _workspace.CurrentSolution.WithProjectCompilationOptions(
+                    _projectId,
+                    csharpOpts.WithNullableContextOptions(targetNullable));
+                _workspace.TryApplyChanges(updatedOptions);
+            }
+
             var useImplicitUsings = string.IsNullOrWhiteSpace(solutionRoot) ||
                                     ProjectAssetsReferenceLoader.SolutionUsesImplicitUsings(solutionRoot);
             var useWebUsings = useImplicitUsings &&
@@ -296,11 +312,8 @@ public sealed class CSharpWorkspaceService : IDisposable
                     _workspace.TryApplyChanges(_workspace.CurrentSolution.RemoveDocument(_razorStubsDocumentId));
                     _razorStubsDocumentId = null;
                 }
-
-                return;
             }
-
-            if (_razorStubsDocumentId is null)
+            else if (_razorStubsDocumentId is null)
             {
                 _razorStubsDocumentId = DocumentId.CreateNewId(_projectId, debugName: "__NetStarRazorStubs.g.cs");
                 var stubInfo = DocumentInfo.Create(
@@ -316,6 +329,39 @@ public sealed class CSharpWorkspaceService : IDisposable
                 _workspace.TryApplyChanges(_workspace.CurrentSolution.WithDocumentText(
                     _razorStubsDocumentId,
                     SourceText.From(stubsSource)));
+            }
+
+            // Synthesize partial class stubs for .axaml / .xaml code-behind files so Roslyn
+            // resolves InitializeComponent() and x:Name / Name fields in files like MainWindow.axaml.cs.
+            var compilation = _workspace.CurrentSolution.GetProject(_projectId)?.GetCompilationAsync().GetAwaiter().GetResult();
+            var xamlStubsSource = string.IsNullOrWhiteSpace(solutionRoot)
+                ? string.Empty
+                : XamlCodeBehindStubGenerator.BuildStubsForSolution(solutionRoot, compilation);
+
+            if (string.IsNullOrWhiteSpace(xamlStubsSource))
+            {
+                if (_xamlStubsDocumentId is not null)
+                {
+                    _workspace.TryApplyChanges(_workspace.CurrentSolution.RemoveDocument(_xamlStubsDocumentId));
+                    _xamlStubsDocumentId = null;
+                }
+            }
+            else if (_xamlStubsDocumentId is null)
+            {
+                _xamlStubsDocumentId = DocumentId.CreateNewId(_projectId, debugName: "__NetStarXamlStubs.g.cs");
+                var xamlStubInfo = DocumentInfo.Create(
+                    _xamlStubsDocumentId,
+                    name: "__NetStarXamlStubs.g.cs",
+                    loader: TextLoader.From(TextAndVersion.Create(
+                        SourceText.From(xamlStubsSource),
+                        VersionStamp.Create())));
+                _workspace.TryApplyChanges(_workspace.CurrentSolution.AddDocument(xamlStubInfo));
+            }
+            else
+            {
+                _workspace.TryApplyChanges(_workspace.CurrentSolution.WithDocumentText(
+                    _xamlStubsDocumentId,
+                    SourceText.From(xamlStubsSource)));
             }
         }
     }

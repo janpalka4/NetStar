@@ -42,6 +42,8 @@
                       ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.GitUtils\NetStar.Plugin.GitUtils.csproj"
                       ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.Xaml\NetStar.Plugin.Xaml.csproj"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <Target Name="CollectPluginFiles">
@@ -56,6 +58,7 @@
       <MarkdownPluginFiles Include="..\..\plugins\NetStar.Plugin.Markdown\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
       <CsvPluginFiles Include="..\..\plugins\NetStar.Plugin.Csv\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
       <GitUtilsPluginFiles Include="..\..\plugins\NetStar.Plugin.GitUtils\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
+      <XamlPluginFiles Include="..\..\plugins\NetStar.Plugin.Xaml\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
     </ItemGroup>
   </Target>
 
@@ -90,6 +93,9 @@
     <Copy SourceFiles="@(GitUtilsPluginFiles)"
           DestinationFiles="@(GitUtilsPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.GitUtils/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(XamlPluginFiles)"
+          DestinationFiles="@(XamlPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Xaml/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
   </Target>
 
   <Target Name="CopyPluginsToPublish" AfterTargets="Publish" DependsOnTargets="CollectPluginFiles">
@@ -122,6 +128,9 @@
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(GitUtilsPluginFiles)"
           DestinationFiles="@(GitUtilsPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.GitUtils/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(XamlPluginFiles)"
+          DestinationFiles="@(XamlPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Xaml/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
   </Target>
 

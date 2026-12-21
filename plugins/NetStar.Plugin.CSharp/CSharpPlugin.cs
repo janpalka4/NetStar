@@ -65,6 +65,10 @@ public sealed class CSharpPlugin : IPlugin
         var signatureHelpProvider = new CSharpSignatureHelpProvider(_workspaceService);
         var codeActionProvider = new CSharpCodeActionProvider(_workspaceService);
         var callHierarchyProvider = new CSharpCallHierarchyProvider(_workspaceService);
+        var symbolProvider = new CSharpDocumentSymbolProvider();
+        var definitionProvider = new CSharpDefinitionProvider(_workspaceService);
+        var implementationProvider = new CSharpImplementationProvider(_workspaceService);
+        var referencesProvider = new CSharpReferencesProvider(_workspaceService);
         var provider = new CSharpLanguageProvider(
             syntaxHighlighter,
             semanticHighlighter,
@@ -73,7 +77,11 @@ public sealed class CSharpPlugin : IPlugin
             signatureHelpProvider,
             codeActionProvider,
             diagnosticProvider,
-            callHierarchyProvider);
+            callHierarchyProvider,
+            symbolProvider,
+            definitionProvider,
+            implementationProvider,
+            referencesProvider);
         context.RegisterLanguageProvider(provider);
         context.RegisterLanguageProvider(new RazorLanguageProvider(syntaxHighlighter, completionProvider, _workspaceService, semanticHighlighter, diagnosticProvider, codeActionProvider));
         context.RegisterLaunchProvider(new DotNetLaunchProvider());

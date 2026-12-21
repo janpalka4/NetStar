@@ -38,6 +38,10 @@ public interface ILanguageProvider
     ICodeActionProvider? CodeActionProvider => null;
     IDocumentPreviewProvider? PreviewProvider => null;
     ICallHierarchyProvider? CallHierarchyProvider => null;
+    IDocumentSymbolProvider? DocumentSymbolProvider => null;
+    IDefinitionProvider? DefinitionProvider => null;
+    IImplementationProvider? ImplementationProvider => null;
+    IReferencesProvider? ReferencesProvider => null;
 }
 
 /// <summary>
@@ -177,4 +181,62 @@ public sealed record CodeActionItem(string Title, IReadOnlyList<TextEdit> Edits)
 public interface ICodeActionProvider
 {
     Task<IReadOnlyList<CodeActionItem>> GetCodeActionsAsync(IDocument document, int position, CancellationToken cancellationToken);
+}
+
+public enum DocumentSymbolKind
+{
+    Class,
+    Interface,
+    Struct,
+    Record,
+    Enum,
+    Delegate,
+    Method,
+    Constructor,
+    Property,
+    Event,
+    Field
+}
+
+public sealed record DocumentSymbolItem(
+    string Name,
+    DocumentSymbolKind Kind,
+    int Line,
+    int Column,
+    int EndLine,
+    int Offset,
+    IReadOnlyList<DocumentSymbolItem>? Children = null);
+
+/// <summary>
+/// Provides a hierarchical outline of types and members in a document (used by the editor navigation bar).
+/// </summary>
+public interface IDocumentSymbolProvider
+{
+    Task<IReadOnlyList<DocumentSymbolItem>> GetSymbolsAsync(IDocument document, CancellationToken cancellationToken);
+}
+
+public sealed record DefinitionLocation(string FilePath, int Line, int Column, string? SymbolName = null);
+
+/// <summary>
+/// Resolves the source definition location for the symbol at a document offset (Ctrl+Click / Go to Definition).
+/// </summary>
+public interface IDefinitionProvider
+{
+    Task<DefinitionLocation?> GetDefinitionAsync(IDocument document, int position, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Finds concrete implementations of an interface type or interface/abstract/virtual member.
+/// </summary>
+public interface IImplementationProvider
+{
+    Task<IReadOnlyList<DefinitionLocation>> GetImplementationsAsync(IDocument document, int position, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Finds all references (usages) of the symbol at a document offset across the workspace.
+/// </summary>
+public interface IReferencesProvider
+{
+    Task<IReadOnlyList<DefinitionLocation>> FindReferencesAsync(IDocument document, int position, CancellationToken cancellationToken);
 }

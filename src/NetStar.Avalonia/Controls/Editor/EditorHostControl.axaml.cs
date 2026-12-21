@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using NetStar.Avalonia.Localization;
 using NetStar.Core.Debug;
 using NetStar.Core.Docking;
@@ -21,6 +23,14 @@ public partial class EditorHostControl : UserControl
     private LanguageProviderRegistry? _languageProviders;
     private TextDocument? _activeDocument;
     private bool _previewEnabled;
+    private IReadOnlyList<DocumentSymbolItem> _navTypes = [];
+    private bool _isUpdatingNavSelection;
+    private CancellationTokenSource? _navRefreshCts;
+    private CancellationTokenSource? _definitionCts;
+    private CancellationTokenSource? _implementationCts;
+    private CancellationTokenSource? _referencesCts;
+    private readonly Stack<(string? FilePath, int Line, int Column)> _navigationBackStack = new();
+    private bool _isNavigatingBack;
 
     public CodeEditorControl EditorControl => Editor;
     public MinimapControl MinimapControl => Minimap;
@@ -46,7 +56,15 @@ public partial class EditorHostControl : UserControl
         Editor.LineMarkersChanged += (_, markers) =>
             Minimap.SetLineMarkers(markers);
         Editor.CaretPositionChanged += (_, pos) =>
+        {
             CaretPositionChanged?.Invoke(this, pos);
+            SyncNavigationSelectionForLine(pos.Line);
+        };
+        Editor.DefinitionRequested += OnDefinitionRequested;
+        Editor.ImplementationsRequested += OnImplementationsRequested;
+        Editor.ReferencesRequested += OnReferencesRequested;
+        Editor.NavigateBackRequested += OnNavigateBackRequested;
+        Editor.ContextFlyout = BuildEditorContextMenu();
         Editor.SaveRequested += async (_, doc) =>
             await SaveDocumentAsync(doc);
         Editor.DocumentModified += (_, _) =>
@@ -56,7 +74,14 @@ public partial class EditorHostControl : UserControl
             {
                 RefreshPreview();
             }
+
+            ScheduleNavigationRefresh();
         };
+
+        TypeNavComboBox.ItemTemplate = CreateNavItemTemplate();
+        MemberNavComboBox.ItemTemplate = CreateNavItemTemplate();
+        TypeNavComboBox.SelectionChanged += OnTypeNavSelectionChanged;
+        MemberNavComboBox.SelectionChanged += OnMemberNavSelectionChanged;
 
         PreviewToggleButton.Click += (_, _) => TogglePreview();
 
@@ -193,6 +218,7 @@ public partial class EditorHostControl : UserControl
         EmptyStateHost.IsVisible = !hasDoc;
 
         UpdatePreviewAvailability();
+        ScheduleNavigationRefresh(immediate: true);
         RebuildTabs();
         ActiveDocumentChanged?.Invoke(this, document);
 
@@ -381,5 +407,642 @@ public partial class EditorHostControl : UserControl
         menu.Items.Add(closeItem);
 
         return menu;
+    }
+
+    private sealed record NavSymbolOption(DocumentSymbolItem Symbol)
+    {
+        public string BadgeText => Symbol.Kind switch
+        {
+            DocumentSymbolKind.Class => "C",
+            DocumentSymbolKind.Interface => "I",
+            DocumentSymbolKind.Struct => "S",
+            DocumentSymbolKind.Record => "R",
+            DocumentSymbolKind.Enum => "E",
+            DocumentSymbolKind.Delegate => "D",
+            DocumentSymbolKind.Method => "M",
+            DocumentSymbolKind.Constructor => "c",
+            DocumentSymbolKind.Property => "P",
+            DocumentSymbolKind.Event => "Ev",
+            DocumentSymbolKind.Field => "F",
+            _ => "•"
+        };
+
+        public string AccentToken => Symbol.Kind switch
+        {
+            DocumentSymbolKind.Class or DocumentSymbolKind.Struct or DocumentSymbolKind.Record => "Token.Syntax.Type",
+            DocumentSymbolKind.Interface => "Token.Syntax.Keyword",
+            DocumentSymbolKind.Enum => "Token.Syntax.Number",
+            DocumentSymbolKind.Method or DocumentSymbolKind.Constructor or DocumentSymbolKind.Delegate => "Token.Syntax.Method",
+            DocumentSymbolKind.Property => "Token.Syntax.Property",
+            DocumentSymbolKind.Event => "Token.Diagnostic.Warning",
+            DocumentSymbolKind.Field => "Token.Syntax.String",
+            _ => "Theme.MutedForeground"
+        };
+
+        public string LineLabel => $":{Symbol.Line}";
+
+        public override string ToString() => Symbol.Name;
+    }
+
+    private static IDataTemplate CreateNavItemTemplate() =>
+        new FuncDataTemplate<NavSymbolOption>((option, _) =>
+        {
+            if (option is null)
+            {
+                return new Panel();
+            }
+
+            var badgeLabel = new TextBlock
+            {
+                Text = option.BadgeText,
+                FontSize = 10,
+                FontWeight = FontWeight.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            badgeLabel.Bind(TextBlock.ForegroundProperty, badgeLabel.GetResourceObservable(option.AccentToken));
+
+            var badge = new Border
+            {
+                Width = 18,
+                Height = 18,
+                CornerRadius = new CornerRadius(4),
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = badgeLabel
+            };
+            badge.Bind(Border.BackgroundProperty, badge.GetResourceObservable("Theme.Secondary"));
+            badge.Bind(Border.BorderBrushProperty, badge.GetResourceObservable(option.AccentToken));
+
+            var nameText = new TextBlock
+            {
+                Text = option.Symbol.Name,
+                FontSize = 12,
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            nameText.Bind(TextBlock.ForegroundProperty, nameText.GetResourceObservable("Theme.Foreground"));
+
+            var lineText = new TextBlock
+            {
+                Text = option.LineLabel,
+                FontSize = 11,
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            lineText.Bind(TextBlock.ForegroundProperty, lineText.GetResourceObservable("Theme.MutedForeground"));
+
+            var grid = new Grid
+            {
+                ColumnDefinitions = ColumnDefinitions.Parse("Auto,*,Auto"),
+                Margin = new Thickness(0, 1)
+            };
+            Grid.SetColumn(badge, 0);
+            Grid.SetColumn(nameText, 1);
+            Grid.SetColumn(lineText, 2);
+            grid.Children.Add(badge);
+            grid.Children.Add(nameText);
+            grid.Children.Add(lineText);
+
+            return grid;
+        });
+
+    private static IReadOnlyList<DocumentSymbolItem> SortSymbolsAlphabetically(IReadOnlyList<DocumentSymbolItem> symbols) =>
+        symbols
+            .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(s => s.Line)
+            .Select(s => s.Children is { Count: > 0 }
+                ? s with
+                {
+                    Children = s.Children
+                        .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(c => c.Line)
+                        .ToList()
+                }
+                : s)
+            .ToList();
+
+    private void ScheduleNavigationRefresh(bool immediate = false)
+    {
+        var previous = Interlocked.Exchange(ref _navRefreshCts, null);
+        previous?.Cancel();
+        previous?.Dispose();
+
+        var doc = _activeDocument;
+        var provider = doc is not null && _languageProviders is not null
+            ? _languageProviders.GetForDocument(doc)?.DocumentSymbolProvider
+            : null;
+
+        if (doc is null || provider is null)
+        {
+            _navTypes = [];
+            NavigationBarBorder.IsVisible = false;
+            Editor.SetCodeLensItems(null);
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _navRefreshCts = cts;
+        var token = cts.Token;
+        var expectedVersion = doc.Version;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (!immediate)
+                {
+                    await Task.Delay(180, token).ConfigureAwait(false);
+                }
+
+                if (token.IsCancellationRequested || doc.Version != expectedVersion)
+                {
+                    return;
+                }
+
+                var symbols = await provider.GetSymbolsAsync(doc, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested || doc.Version != expectedVersion)
+                {
+                    return;
+                }
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!token.IsCancellationRequested && _activeDocument == doc)
+                    {
+                        ApplyNavigationSymbols(symbols);
+                    }
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancelled by newer edit or document switch.
+            }
+            catch
+            {
+                // Do not crash editor if symbol provider fails.
+            }
+        }, token);
+    }
+
+    private void ApplyNavigationSymbols(IReadOnlyList<DocumentSymbolItem> symbols)
+    {
+        var sorted = SortSymbolsAlphabetically(symbols);
+        _navTypes = sorted;
+        if (sorted.Count == 0)
+        {
+            NavigationBarBorder.IsVisible = false;
+            Editor.SetCodeLensItems(null);
+            return;
+        }
+
+        // Build CodeLens links above types and their members.
+        var codeLens = new List<CodeLensItem>();
+        foreach (var type in symbols)
+        {
+            if (type.Kind == DocumentSymbolKind.Interface)
+            {
+                codeLens.Add(new CodeLensItem(type.Line, type.Column, "Show implementations", type.Offset, CodeLensAction.Implementations));
+                codeLens.Add(new CodeLensItem(type.Line, type.Column, "Show usages", type.Offset, CodeLensAction.References));
+            }
+            else if (type.Kind is DocumentSymbolKind.Class or DocumentSymbolKind.Struct or DocumentSymbolKind.Record)
+            {
+                codeLens.Add(new CodeLensItem(type.Line, type.Column, "Show usages", type.Offset, CodeLensAction.References));
+            }
+
+            if (type.Children is null)
+            {
+                continue;
+            }
+
+            foreach (var member in type.Children)
+            {
+                if (member.Kind is not (DocumentSymbolKind.Method or DocumentSymbolKind.Property or DocumentSymbolKind.Event))
+                {
+                    continue;
+                }
+
+                if (type.Kind == DocumentSymbolKind.Interface)
+                {
+                    codeLens.Add(new CodeLensItem(member.Line, member.Column, "Show implementations", member.Offset, CodeLensAction.Implementations));
+                }
+
+                codeLens.Add(new CodeLensItem(member.Line, member.Column, "Show usages", member.Offset, CodeLensAction.References));
+            }
+        }
+
+        Editor.SetCodeLensItems(codeLens);
+
+        _isUpdatingNavSelection = true;
+        try
+        {
+            TypeNavComboBox.ItemsSource = sorted.Select(s => new NavSymbolOption(s)).ToList();
+            NavigationBarBorder.IsVisible = true;
+        }
+        finally
+        {
+            _isUpdatingNavSelection = false;
+        }
+
+        var currentLine = _activeDocument is not null
+            ? _activeDocument.GetLineFromOffset(Editor.CaretOffset) + 1
+            : 1;
+        SyncNavigationSelectionForLine(currentLine);
+    }
+
+    private void SyncNavigationSelectionForLine(int line)
+    {
+        if (_navTypes.Count == 0 || _isUpdatingNavSelection)
+        {
+            return;
+        }
+
+        var typeIndex = -1;
+        for (var i = 0; i < _navTypes.Count; i++)
+        {
+            var t = _navTypes[i];
+            if (line >= t.Line && line <= t.EndLine)
+            {
+                typeIndex = i;
+                // Keep searching in case a nested type matches more tightly
+            }
+        }
+
+        if (typeIndex < 0)
+        {
+            typeIndex = 0;
+        }
+
+        _isUpdatingNavSelection = true;
+        try
+        {
+            if (TypeNavComboBox.SelectedIndex != typeIndex)
+            {
+                TypeNavComboBox.SelectedIndex = typeIndex;
+                var children = _navTypes[typeIndex].Children ?? [];
+                MemberNavComboBox.ItemsSource = children.Select(c => new NavSymbolOption(c)).ToList();
+            }
+
+            var members = _navTypes[typeIndex].Children ?? [];
+            var memberIndex = -1;
+            for (var i = 0; i < members.Count; i++)
+            {
+                if (line >= members[i].Line && line <= members[i].EndLine)
+                {
+                    memberIndex = i;
+                    break;
+                }
+            }
+
+            MemberNavComboBox.SelectedIndex = memberIndex;
+        }
+        finally
+        {
+            _isUpdatingNavSelection = false;
+        }
+    }
+
+    private void OnTypeNavSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingNavSelection || TypeNavComboBox.SelectedItem is not NavSymbolOption option)
+        {
+            return;
+        }
+
+        _isUpdatingNavSelection = true;
+        try
+        {
+            var children = option.Symbol.Children ?? [];
+            MemberNavComboBox.ItemsSource = children.Select(c => new NavSymbolOption(c)).ToList();
+            MemberNavComboBox.SelectedIndex = -1;
+        }
+        finally
+        {
+            _isUpdatingNavSelection = false;
+        }
+
+        PushNavigationHistory();
+        Editor.GoToLine(option.Symbol.Line, option.Symbol.Column);
+        Editor.Focus();
+    }
+
+    private void OnMemberNavSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingNavSelection || MemberNavComboBox.SelectedItem is not NavSymbolOption option)
+        {
+            return;
+        }
+
+        PushNavigationHistory();
+        Editor.GoToLine(option.Symbol.Line, option.Symbol.Column);
+        Editor.Focus();
+    }
+
+    private MenuFlyout BuildEditorContextMenu()
+    {
+        var menu = new MenuFlyout { Placement = PlacementMode.Pointer };
+
+        var goToDef = new MenuItem { Header = "Go to Definition (Ctrl+Click)" };
+        goToDef.Click += (_, _) =>
+        {
+            if (_activeDocument is not null)
+            {
+                OnDefinitionRequested(this, (_activeDocument, Editor.CaretOffset));
+            }
+        };
+        menu.Items.Add(goToDef);
+
+        var showImpl = new MenuItem { Header = "Show Implementations (Ctrl+F12)" };
+        showImpl.Click += (_, _) =>
+        {
+            if (_activeDocument is not null)
+            {
+                OnImplementationsRequested(this, (_activeDocument, Editor.CaretOffset));
+            }
+        };
+        menu.Items.Add(showImpl);
+
+        var showUsages = new MenuItem { Header = "Show Usages (Ctrl+Shift+F12)" };
+        showUsages.Click += (_, _) =>
+        {
+            if (_activeDocument is not null)
+            {
+                OnReferencesRequested(this, (_activeDocument, Editor.CaretOffset));
+            }
+        };
+        menu.Items.Add(showUsages);
+
+        return menu;
+    }
+
+    private void PushNavigationHistory()
+    {
+        if (_isNavigatingBack || _activeDocument is null)
+        {
+            return;
+        }
+
+        var line = _activeDocument.GetLineFromOffset(Editor.CaretOffset) + 1;
+        var col = Editor.CaretOffset - _activeDocument.GetLineStartOffset(line - 1) + 1;
+        if (_navigationBackStack.Count > 0)
+        {
+            var top = _navigationBackStack.Peek();
+            if (string.Equals(top.FilePath, _activeDocument.FilePath, StringComparison.OrdinalIgnoreCase) &&
+                top.Line == line &&
+                top.Column == col)
+            {
+                return;
+            }
+        }
+
+        _navigationBackStack.Push((_activeDocument.FilePath, line, col));
+    }
+
+    private async void OnNavigateBackRequested(object? sender, EventArgs e)
+    {
+        if (_navigationBackStack.Count == 0)
+        {
+            StatusMessage?.Invoke(this, "No previous cursor position.");
+            return;
+        }
+
+        var target = _navigationBackStack.Pop();
+        _isNavigatingBack = true;
+        try
+        {
+            if (!string.IsNullOrEmpty(target.FilePath) &&
+                !string.Equals(target.FilePath, _activeDocument?.FilePath, StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(target.FilePath))
+            {
+                await OpenFileAsync(target.FilePath);
+            }
+
+            Editor.GoToLine(target.Line, target.Column);
+            Editor.Focus();
+        }
+        finally
+        {
+            _isNavigatingBack = false;
+        }
+    }
+
+    private void OnReferencesRequested(object? sender, (TextDocument Document, int Position) req)
+    {
+        if (_languageProviders is null)
+        {
+            return;
+        }
+
+        var provider = _languageProviders.GetForDocument(req.Document)?.ReferencesProvider;
+        if (provider is null)
+        {
+            return;
+        }
+
+        var previous = Interlocked.Exchange(ref _referencesCts, null);
+        previous?.Cancel();
+        previous?.Dispose();
+
+        var cts = new CancellationTokenSource();
+        _referencesCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var locations = await provider.FindReferencesAsync(req.Document, req.Position, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (locations.Count == 0)
+                    {
+                        StatusMessage?.Invoke(this, "No usages found.");
+                        return;
+                    }
+
+                    if (locations.Count == 1)
+                    {
+                        await NavigateToLocationAsync(locations[0]);
+                        return;
+                    }
+
+                    var flyout = new MenuFlyout { Placement = PlacementMode.Center };
+                    foreach (var loc in locations)
+                    {
+                        var fileName = Path.GetFileName(loc.FilePath);
+                        var label = string.IsNullOrEmpty(loc.SymbolName)
+                            ? $"{fileName}:{loc.Line}"
+                            : $"{fileName}:{loc.Line}  —  {loc.SymbolName}";
+                        var item = new MenuItem { Header = label };
+                        item.Click += async (_, _) => await NavigateToLocationAsync(loc);
+                        flyout.Items.Add(item);
+                    }
+
+                    flyout.ShowAt(Editor, showAtPointer: true);
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancelled by a newer request.
+            }
+            catch
+            {
+                // Reference lookup failure must not crash the editor.
+            }
+        }, token);
+    }
+
+    private void OnImplementationsRequested(object? sender, (TextDocument Document, int Position) req)
+    {
+        if (_languageProviders is null)
+        {
+            return;
+        }
+
+        var provider = _languageProviders.GetForDocument(req.Document)?.ImplementationProvider;
+        if (provider is null)
+        {
+            return;
+        }
+
+        var previous = Interlocked.Exchange(ref _implementationCts, null);
+        previous?.Cancel();
+        previous?.Dispose();
+
+        var cts = new CancellationTokenSource();
+        _implementationCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var locations = await provider.GetImplementationsAsync(req.Document, req.Position, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (locations.Count == 0)
+                    {
+                        StatusMessage?.Invoke(this, "No implementations found.");
+                        return;
+                    }
+
+                    if (locations.Count == 1)
+                    {
+                        await NavigateToLocationAsync(locations[0]);
+                        return;
+                    }
+
+                    var flyout = new MenuFlyout { Placement = PlacementMode.Center };
+                    foreach (var loc in locations)
+                    {
+                        var fileName = Path.GetFileName(loc.FilePath);
+                        var label = string.IsNullOrEmpty(loc.SymbolName)
+                            ? $"{fileName}:{loc.Line}"
+                            : $"{loc.SymbolName}  —  {fileName}:{loc.Line}";
+                        var item = new MenuItem { Header = label };
+                        item.Click += async (_, _) => await NavigateToLocationAsync(loc);
+                        flyout.Items.Add(item);
+                    }
+
+                    flyout.ShowAt(Editor, showAtPointer: true);
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancelled by a newer request.
+            }
+            catch
+            {
+                // Implementation lookup failure must not crash the editor.
+            }
+        }, token);
+    }
+
+    private async Task NavigateToLocationAsync(DefinitionLocation location)
+    {
+        PushNavigationHistory();
+
+        if (!string.Equals(location.FilePath, _activeDocument?.FilePath, StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(location.FilePath))
+        {
+            await OpenFileAsync(location.FilePath);
+        }
+
+        Editor.GoToLine(location.Line, location.Column);
+        Editor.Focus();
+    }
+
+    private void OnDefinitionRequested(object? sender, (TextDocument Document, int Position) req)
+    {
+        if (_languageProviders is null)
+        {
+            return;
+        }
+
+        var provider = _languageProviders.GetForDocument(req.Document)?.DefinitionProvider;
+        if (provider is null)
+        {
+            return;
+        }
+
+        var previous = Interlocked.Exchange(ref _definitionCts, null);
+        previous?.Cancel();
+        previous?.Dispose();
+
+        var cts = new CancellationTokenSource();
+        _definitionCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var location = await provider.GetDefinitionAsync(req.Document, req.Position, token).ConfigureAwait(false);
+                if (location is null || token.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    await NavigateToLocationAsync(location);
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancelled by another Ctrl+Click.
+            }
+            catch
+            {
+                // Definition lookup failure must not crash the editor.
+            }
+        }, token);
     }
 }

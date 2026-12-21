@@ -29,6 +29,7 @@
 - [Custom Text Editor and Minimap](editor.md) — custom Piece Table buffer, virtualized rendering without AvaloniaEdit, minimap with markers, plugin hooks, and font customization.
 - [C# Syntax Highlighting (Roslyn)](csharp-highlighting.md) — two-layer highlighting (`ISyntaxHighlightProvider` + Roslyn `ISemanticHighlightProvider` over `AdhocWorkspace`), span merging, real-time diagnostics, and semantic analysis.
 - [Format Detection, Layered Highlighting, and Format Plugins](format-plugins.md) — content-based format detection (`FileFormatDetector`), `BaseLanguageId` highlight chaining, theme-aware Markdown preview, and built-in plugins for XML, JSON, YAML, HTML, CSS, SCSS, Markdown, CSV (rainbow rows), and Git utils.
+- [WPF XAML and Avalonia AXAML Support](xaml-support.md) — layered `NetStar.Plugin.Xaml` provider with dialect detection, autocompletion (controls, attached properties, directives, markup extensions, ViewModel binding paths), diagnostics, hover docs, and formatting.
 - [Localization (en / cs)](localization.md) — `ILocalizationService` contracts, built-in `en` and `cs` (`cz` alias) dictionaries, custom JSON packs, and runtime switching.
 - [Recursive Docking and Window Management](docking.md) — recursive binary split tree, 5-way icon compass drag & drop, live drop preview overlay, tab groups, floating windows, and layout persistence.
 - [Build, Run, and launchSettings.json](build-and-run.md) — `ILaunchProvider` contracts, `LaunchService`, Rider-like Build/Run/Stop toolbar, and `Properties/launchSettings.json` support from the C# plugin.

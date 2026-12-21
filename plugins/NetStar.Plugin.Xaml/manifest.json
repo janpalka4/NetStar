@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.xaml",
+  "name": "WPF XAML & Avalonia AXAML Support",
+  "version": "0.1.0",
+  "entryAssembly": "NetStar.Plugin.Xaml.dll"
+}

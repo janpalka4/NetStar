@@ -4,7 +4,34 @@
              x:Class="NetStar.Avalonia.Controls.Editor.EditorHostControl"
              Background="{DynamicResource Editor.Background}">
 
-  <Grid RowDefinitions="Auto,*">
+  <UserControl.Styles>
+    <Style Selector="ComboBox.nav-combo /template/ Border#PopupBorder">
+      <Setter Property="Background" Value="{DynamicResource Theme.Popover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="ComboBox.nav-combo ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource Theme.PopoverForeground}" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="Margin" Value="0,1" />
+    </Style>
+    <Style Selector="ComboBox.nav-combo ComboBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Theme.Accent}" />
+      <Setter Property="Foreground" Value="{DynamicResource Theme.AccentForeground}" />
+    </Style>
+    <Style Selector="ComboBox.nav-combo ComboBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Theme.Secondary}" />
+      <Setter Property="Foreground" Value="{DynamicResource Theme.SecondaryForeground}" />
+    </Style>
+    <Style Selector="ComboBox.nav-combo:pointerover /template/ Border#Background">
+      <Setter Property="Background" Value="{DynamicResource Theme.Accent}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*">
     <!-- Tab Bar -->
     <Border x:Name="TabBarBorder"
             Grid.Row="0"
@@ -28,8 +55,52 @@
       </Grid>
     </Border>
 
+    <!-- Type / Member Navigation Bar -->
+    <Border x:Name="NavigationBarBorder"
+            Grid.Row="1"
+            Background="{DynamicResource Theme.Card}"
+            BorderBrush="{DynamicResource Theme.Border}"
+            BorderThickness="0,0,0,1"
+            Padding="8,2"
+            IsVisible="False">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+        <ComboBox x:Name="TypeNavComboBox"
+                  Grid.Column="1"
+                  Classes="nav-combo"
+                  MinWidth="150"
+                  MaxWidth="320"
+                  MaxDropDownHeight="380"
+                  FontSize="12"
+                  MinHeight="26"
+                  Padding="6,2"
+                  BorderThickness="0"
+                  Background="Transparent"
+                  Foreground="{DynamicResource Theme.Foreground}"
+                  PlaceholderText="Type..." />
+        <TextBlock Grid.Column="2"
+                   Text="›"
+                   FontSize="14"
+                   Margin="4,0"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource Theme.MutedForeground}" />
+        <ComboBox x:Name="MemberNavComboBox"
+                  Grid.Column="3"
+                  Classes="nav-combo"
+                  MinWidth="220"
+                  MaxWidth="420"
+                  MaxDropDownHeight="380"
+                  FontSize="12"
+                  MinHeight="26"
+                  Padding="6,2"
+                  BorderThickness="0"
+                  Background="Transparent"
+                  Foreground="{DynamicResource Theme.Foreground}"
+                  PlaceholderText="Select member..." />
+      </Grid>
+    </Border>
+
     <!-- Editor + Minimap + Optional Preview -->
-    <Grid x:Name="EditorArea" Grid.Row="1" ColumnDefinitions="*,Auto,Auto,*" IsVisible="False">
+    <Grid x:Name="EditorArea" Grid.Row="2" ColumnDefinitions="*,Auto,Auto,*" IsVisible="False">
       <editor:CodeEditorControl x:Name="Editor" Grid.Column="0" />
       <editor:MinimapControl x:Name="Minimap" Grid.Column="1" />
       <Border x:Name="PreviewSplitter"
@@ -43,6 +114,6 @@
     </Grid>
 
     <!-- Empty State -->
-    <ContentControl x:Name="EmptyStateHost" Grid.Row="1" />
+    <ContentControl x:Name="EmptyStateHost" Grid.Row="2" />
   </Grid>
 </UserControl>
