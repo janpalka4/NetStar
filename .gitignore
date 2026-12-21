@@ -1,6 +1,10 @@
 ﻿# Build results
 [Dd]ebug/
 [Dd]ebugPublic/
+# Keep C# source directories named Debug/ tracked
+!src/NetStar.Core/Debug/
+!src/NetStar.Avalonia/Controls/Debug/
+!plugins/NetStar.Plugin.CSharp/Debug/
 [Rr]elease/
 [Rr]eleasePublic/
 x64/
