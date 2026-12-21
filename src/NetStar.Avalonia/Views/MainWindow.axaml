@@ -87,6 +87,9 @@
               <MenuItem x:Name="MenuDebugToggleBp" Header="Toggle Breakpoint" InputGesture="F9" Click="OnDebugToggleBreakpointClicked" />
               <MenuItem x:Name="MenuDebugClearBps" Header="Delete All Breakpoints" InputGesture="Ctrl+Shift+F9" Click="OnDebugClearBreakpointsClicked" />
               <Separator />
+              <MenuItem x:Name="MenuDebugBreakAllExceptions" Header="Break on All Thrown Exceptions" ToggleType="CheckBox" Click="OnDebugBreakAllExceptionsClicked" />
+              <MenuItem x:Name="MenuDebugBreakUserUnhandled" Header="Break on User-Unhandled Exceptions" ToggleType="CheckBox" Click="OnDebugBreakUserUnhandledClicked" />
+              <Separator />
               <MenuItem Header="Call Stack" Click="OnToggleCallStackClicked" />
               <MenuItem Header="Locals" Click="OnToggleVariablesClicked" />
               <MenuItem Header="Watch" Click="OnToggleWatchClicked" />

@@ -13,6 +13,8 @@ namespace NetStar.Avalonia.Controls.Editor;
 /// </summary>
 public sealed class DocumentPreviewControl : ScrollViewer
 {
+    protected override Type StyleKeyOverride => typeof(ScrollViewer);
+
     private readonly StackPanel _contentPanel = new()
     {
         Spacing = 10,
@@ -23,8 +25,9 @@ public sealed class DocumentPreviewControl : ScrollViewer
 
     public DocumentPreviewControl()
     {
-        HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+        HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto;
         VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto;
+        AllowAutoHide = false;
         Content = _contentPanel;
         Bind(BackgroundProperty, this.GetResourceObservable("Editor.Background"));
     }
@@ -132,10 +135,16 @@ public sealed class DocumentPreviewControl : ScrollViewer
             Text = codeBlock.Code,
             FontFamily = new FontFamily("monospace"),
             FontSize = 13,
-            TextWrapping = TextWrapping.Wrap
+            TextWrapping = TextWrapping.NoWrap
         };
         codeText.Bind(TextBlock.ForegroundProperty, codeText.GetResourceObservable("Token.Syntax.String"));
-        stack.Children.Add(codeText);
+        var codeScroller = new ScrollViewer
+        {
+            Content = codeText,
+            HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        };
+        stack.Children.Add(codeScroller);
 
         var border = new Border
         {
@@ -240,7 +249,12 @@ public sealed class DocumentPreviewControl : ScrollViewer
             HorizontalAlignment = HorizontalAlignment.Left
         };
         border.Bind(Border.BorderBrushProperty, border.GetResourceObservable("Theme.Border"));
-        return border;
+        return new ScrollViewer
+        {
+            Content = border,
+            HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        };
     }
 
     private Control CreateTableCell(IReadOnlyList<PreviewInline> inlines, bool isHeader)

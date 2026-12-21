@@ -104,12 +104,14 @@ public partial class MainWindow : Window
             _debugService.StateChanged += OnDebugStateChanged;
             _debugService.OutputReceived += OnLaunchOutputReceived;
             _debugService.ActiveFrameChanged += OnDebugActiveFrameChanged;
+            _debugService.Breakpoints.ExceptionFiltersChanged += OnDebugExceptionFiltersChanged;
             _callStackPanel.Initialize(_debugService);
             _variablesPanel.Initialize(_debugService);
             _watchPanel.Initialize(_debugService);
             _immediatePanel.Initialize(_debugService);
             _breakpointsPanel.Initialize(_debugService);
             _modulesPanel.Initialize(_debugService);
+            SyncExceptionFilterMenuItems();
         }
 
         _callStackPanel.NavigateRequested += OnNavigateRequested;
@@ -1121,6 +1123,51 @@ public partial class MainWindow : Window
         {
             await _debugService.StepOutAsync();
         }
+    }
+
+    private bool _suppressExceptionFilterMenuSync;
+
+    private void OnDebugExceptionFiltersChanged(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(SyncExceptionFilterMenuItems);
+
+    private void SyncExceptionFilterMenuItems()
+    {
+        if (_debugService is null)
+        {
+            return;
+        }
+
+        _suppressExceptionFilterMenuSync = true;
+        try
+        {
+            var filters = _debugService.Breakpoints.EnabledExceptionFilters;
+            MenuDebugBreakAllExceptions.IsChecked = filters.Contains("all", StringComparer.OrdinalIgnoreCase);
+            MenuDebugBreakUserUnhandled.IsChecked = filters.Contains("user-unhandled", StringComparer.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            _suppressExceptionFilterMenuSync = false;
+        }
+    }
+
+    private void OnDebugBreakAllExceptionsClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressExceptionFilterMenuSync || _debugService is null)
+        {
+            return;
+        }
+
+        _debugService.Breakpoints.SetExceptionFilterEnabled("all", MenuDebugBreakAllExceptions.IsChecked);
+    }
+
+    private void OnDebugBreakUserUnhandledClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressExceptionFilterMenuSync || _debugService is null)
+        {
+            return;
+        }
+
+        _debugService.Breakpoints.SetExceptionFilterEnabled("user-unhandled", MenuDebugBreakUserUnhandled.IsChecked);
     }
 
     private void OnDebugToggleBreakpointClicked(object? sender, RoutedEventArgs e)
