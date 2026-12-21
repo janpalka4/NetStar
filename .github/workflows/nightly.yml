@@ -12,6 +12,7 @@ jobs:
   publish:
     name: Publish (${{ matrix.rid }})
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.continue_on_error || false }}
     strategy:
       fail-fast: false
       matrix:
@@ -25,6 +26,7 @@ jobs:
           - rid: osx-arm64
             os: macos-latest
             archive: tar.gz
+            continue_on_error: true
 
     env:
       DOTNET_NOLOGO: true
