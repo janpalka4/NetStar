@@ -9,6 +9,7 @@ using NetStar.Avalonia.Views;
 using NetStar.Core.Caching;
 using NetStar.Core.Commands;
 using NetStar.Core.Debug;
+using NetStar.Core.Diagnostics;
 using NetStar.Core.Docking;
 using NetStar.Core.Editor;
 using NetStar.Core.Explorer;
@@ -36,6 +37,9 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+            CrashLogger.WriteCrashReport("Dispatcher.UIThread.UnhandledException", e.Exception, isTerminating: !e.Handled);
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var appDataThemes = Path.Combine(
@@ -197,6 +201,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            CrashLogger.WriteCrashReport("App.OpenMainWindow", ex, isTerminating: true);
             Console.Error.WriteLine($"Failed to open MainWindow: {ex}");
             desktop.Shutdown(-1);
         }

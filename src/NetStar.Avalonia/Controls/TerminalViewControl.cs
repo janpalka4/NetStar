@@ -239,8 +239,10 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
             return;
         }
 
-        // Ctrl+Shift+V: vložení ze schránky
-        if (ctrl && shift && e.Key == Key.V)
+        // Ctrl+Shift+V, Shift+Insert, nebo Ctrl+V (mimo alternate screen, aby vim měl ^V): vložení ze schránky
+        if ((ctrl && shift && e.Key == Key.V) ||
+            (shift && !ctrl && !alt && e.Key == Key.Insert) ||
+            (ctrl && !shift && !alt && e.Key == Key.V && !_session.Screen.IsAlternateScreen))
         {
             _ = PasteFromClipboardAsync();
             e.Handled = true;
@@ -977,6 +979,8 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         text = text.Replace("\r\n", "\r").Replace("\n", "\r");
         if (_session.Screen.BracketedPasteMode)
         {
+            // Prevent pasted text from prematurely closing bracketed paste mode.
+            text = text.Replace("\x1b[201~", string.Empty, StringComparison.Ordinal);
             SendText($"\x1b[200~{text}\x1b[201~");
         }
         else
