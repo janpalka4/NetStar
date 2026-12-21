@@ -1,144 +1,206 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="NetStar.Avalonia.Controls.CustomizationPanel"
-             Width="260">
+             MinWidth="350">
 
-  <StackPanel Spacing="14">
+  <UserControl.Styles>
+    <Style Selector="TabControl.prefs-tabs">
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="TabControl.prefs-tabs /template/ ItemsPresenter#PART_ItemsPresenter">
+      <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+    <Style Selector="TabControl.prefs-tabs TabItem">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Padding" Value="12,5" />
+      <Setter Property="Margin" Value="0,0,4,0" />
+      <Setter Property="Foreground" Value="{DynamicResource Theme.MutedForeground}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="TabControl.prefs-tabs TabItem:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground}" />
+      <Setter Property="Background" Value="{DynamicResource Theme.Accent}" />
+    </Style>
+    <Style Selector="TabControl.prefs-tabs TabItem:selected">
+      <Setter Property="Foreground" Value="{DynamicResource Theme.SecondaryForeground}" />
+      <Setter Property="Background" Value="{DynamicResource Theme.Secondary}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TabControl.prefs-tabs TabItem:selected /template/ Border#PART_SelectedPipe">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+  </UserControl.Styles>
 
-    <TextBlock x:Name="TitleText" Classes="heading" Text="Customization" FontSize="14" />
+  <Grid RowDefinitions="Auto,*">
+    <TextBlock x:Name="TitleText"
+               Grid.Row="0"
+               Classes="heading"
+               Text="Customization"
+               FontSize="15"
+               Margin="0,0,0,12" />
 
-    <!-- Language Selector -->
-    <StackPanel Spacing="6">
-      <TextBlock x:Name="LanguageLabel" Classes="muted" Text="LANGUAGE" FontSize="10.5" FontWeight="SemiBold" />
-      <ComboBox x:Name="LanguageComboBox"
-                Classes="shadcn"
-                HorizontalAlignment="Stretch"
-                SelectionChanged="OnLanguageSelectionChanged" />
-    </StackPanel>
+    <TabControl Grid.Row="1" Classes="prefs-tabs">
+      <!-- Appearance: UI chrome, theme, language, and global scale -->
+      <TabItem Header="Appearance">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto"
+                      AllowAutoHide="True"
+                      Padding="0,0,6,0">
+          <StackPanel Spacing="14">
+            <!-- Language Selector -->
+            <StackPanel Spacing="6">
+              <TextBlock x:Name="LanguageLabel" Classes="muted" Text="LANGUAGE" FontSize="10.5" FontWeight="SemiBold" />
+              <ComboBox x:Name="LanguageComboBox"
+                        Classes="shadcn"
+                        HorizontalAlignment="Stretch"
+                        SelectionChanged="OnLanguageSelectionChanged" />
+            </StackPanel>
 
-    <Border Height="1" Background="{DynamicResource Theme.Border}" />
+            <Border Height="1" Background="{DynamicResource Theme.Border}" />
 
-    <!-- Theme Selector -->
-    <StackPanel Spacing="6">
-      <TextBlock x:Name="ThemeLabel" Classes="muted" Text="THEME" FontSize="10.5" FontWeight="SemiBold" />
-      <ComboBox x:Name="ThemeComboBox"
-                Classes="shadcn"
-                HorizontalAlignment="Stretch"
-                SelectionChanged="OnThemeSelectionChanged" />
-    </StackPanel>
+            <!-- Theme Selector -->
+            <StackPanel Spacing="6">
+              <TextBlock x:Name="ThemeLabel" Classes="muted" Text="THEME" FontSize="10.5" FontWeight="SemiBold" />
+              <ComboBox x:Name="ThemeComboBox"
+                        Classes="shadcn"
+                        MaxDropDownHeight="220"
+                        HorizontalAlignment="Stretch"
+                        SelectionChanged="OnThemeSelectionChanged" />
+            </StackPanel>
 
-    <Border Height="1" Background="{DynamicResource Theme.Border}" />
+            <Border Height="1" Background="{DynamicResource Theme.Border}" />
 
-    <!-- UI Scaling -->
-    <StackPanel Spacing="8">
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock x:Name="UiScaleLabel"
-                   Grid.Column="0"
-                   Classes="muted"
-                   Text="UI SCALE"
-                   FontSize="10.5"
-                   FontWeight="SemiBold"
-                   VerticalAlignment="Center" />
-        <TextBlock x:Name="ScaleValueText"
-                   Grid.Column="1"
-                   Text="100 %"
-                   FontSize="12"
-                   FontWeight="Medium"
-                   VerticalAlignment="Center" />
-      </Grid>
+            <!-- UI Scaling -->
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock x:Name="UiScaleLabel"
+                           Grid.Column="0"
+                           Classes="muted"
+                           Text="UI SCALE"
+                           FontSize="10.5"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+                <TextBlock x:Name="ScaleValueText"
+                           Grid.Column="1"
+                           Text="100 %"
+                           FontSize="12"
+                           FontWeight="Medium"
+                           VerticalAlignment="Center" />
+              </Grid>
 
-      <Slider x:Name="ScaleSlider"
-              Minimum="75"
-              Maximum="200"
-              TickFrequency="5"
-              IsSnapToTickEnabled="True"
-              Value="100"
-              ValueChanged="OnScaleSliderValueChanged" />
+              <Slider x:Name="ScaleSlider"
+                      Minimum="75"
+                      Maximum="200"
+                      TickFrequency="5"
+                      IsSnapToTickEnabled="True"
+                      Value="100"
+                      ValueChanged="OnScaleSliderValueChanged" />
 
-      <Grid ColumnDefinitions="Auto,Auto,*,Auto">
-        <Button x:Name="ScaleDecreaseButton"
-                Grid.Column="0"
-                Classes="secondary"
-                Content="−"
-                Padding="10,4"
-                Margin="0,0,6,0"
-                ToolTip.Tip="Decrease UI scale"
-                Click="OnDecreaseClicked" />
-        <Button x:Name="ScaleIncreaseButton"
-                Grid.Column="1"
-                Classes="secondary"
-                Content="+"
-                Padding="10,4"
-                ToolTip.Tip="Increase UI scale"
-                Click="OnIncreaseClicked" />
-        <Button x:Name="ScaleResetButton"
-                Grid.Column="3"
-                Classes="ghost"
-                Content="Reset (100 %)"
-                FontSize="11.5"
-                Padding="8,4"
-                Click="OnResetClicked" />
-      </Grid>
-    </StackPanel>
+              <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                <Button x:Name="ScaleDecreaseButton"
+                        Grid.Column="0"
+                        Classes="secondary"
+                        Content="−"
+                        Padding="10,4"
+                        Margin="0,0,6,0"
+                        ToolTip.Tip="Decrease UI scale"
+                        Click="OnDecreaseClicked" />
+                <Button x:Name="ScaleIncreaseButton"
+                        Grid.Column="1"
+                        Classes="secondary"
+                        Content="+"
+                        Padding="10,4"
+                        ToolTip.Tip="Increase UI scale"
+                        Click="OnIncreaseClicked" />
+                <Button x:Name="ScaleResetButton"
+                        Grid.Column="3"
+                        Classes="ghost"
+                        Content="Reset (100 %)"
+                        FontSize="11.5"
+                        Padding="8,4"
+                        Click="OnResetClicked" />
+              </Grid>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
 
-    <Border Height="1" Background="{DynamicResource Theme.Border}" />
+      <!-- Editor: typography, indentation, whitespace, and wrapping -->
+      <TabItem Header="Editor">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto"
+                      AllowAutoHide="True"
+                      Padding="0,0,6,0">
+          <StackPanel Spacing="12">
+            <StackPanel Spacing="6">
+              <TextBlock x:Name="EditorFontLabel" Classes="muted" Text="EDITOR — FONT" FontSize="10.5" FontWeight="SemiBold" />
+              <ComboBox x:Name="EditorFontComboBox"
+                        Classes="shadcn"
+                        MaxDropDownHeight="220"
+                        HorizontalAlignment="Stretch"
+                        SelectionChanged="OnEditorFontSelectionChanged" />
+            </StackPanel>
 
-    <!-- Editor Font -->
-    <StackPanel Spacing="8">
-      <TextBlock x:Name="EditorFontLabel" Classes="muted" Text="EDITOR — FONT" FontSize="10.5" FontWeight="SemiBold" />
-      <ComboBox x:Name="EditorFontComboBox"
-                Classes="shadcn"
-                HorizontalAlignment="Stretch"
-                SelectionChanged="OnEditorFontSelectionChanged" />
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock x:Name="EditorFontSizeLabel"
+                           Grid.Column="0"
+                           Classes="muted"
+                           Text="FONT SIZE"
+                           FontSize="10.5"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+                <TextBlock x:Name="EditorFontSizeValueText"
+                           Grid.Column="1"
+                           Text="13 pt"
+                           FontSize="12"
+                           FontWeight="Medium"
+                           VerticalAlignment="Center" />
+              </Grid>
 
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock x:Name="EditorFontSizeLabel"
-                   Grid.Column="0"
-                   Classes="muted"
-                   Text="FONT SIZE"
-                   FontSize="10.5"
-                   FontWeight="SemiBold"
-                   VerticalAlignment="Center" />
-        <TextBlock x:Name="EditorFontSizeValueText"
-                   Grid.Column="1"
-                   Text="13 pt"
-                   FontSize="12"
-                   FontWeight="Medium"
-                   VerticalAlignment="Center" />
-      </Grid>
+              <Slider x:Name="EditorFontSizeSlider"
+                      Minimum="8"
+                      Maximum="32"
+                      TickFrequency="1"
+                      IsSnapToTickEnabled="True"
+                      Value="13"
+                      ValueChanged="OnEditorFontSizeChanged" />
 
-      <Slider x:Name="EditorFontSizeSlider"
-              Minimum="8"
-              Maximum="32"
-              TickFrequency="1"
-              IsSnapToTickEnabled="True"
-              Value="13"
-              ValueChanged="OnEditorFontSizeChanged" />
+              <Button x:Name="EditorFontResetButton"
+                      Classes="ghost"
+                      Content="Reset editor font"
+                      FontSize="11.5"
+                      Padding="8,4"
+                      HorizontalAlignment="Right"
+                      Click="OnResetEditorFontClicked" />
+            </StackPanel>
 
-      <Button x:Name="EditorFontResetButton"
-              Classes="ghost"
-              Content="Reset editor font"
-              FontSize="11.5"
-              Padding="8,4"
-              HorizontalAlignment="Right"
-              Click="OnResetEditorFontClicked" />
+            <Border Height="1" Background="{DynamicResource Theme.Border}" />
 
-      <TextBlock x:Name="IndentationLabel" Classes="muted" Text="INDENTATION" FontSize="10.5" FontWeight="SemiBold" Margin="0,4,0,0" />
-      <ComboBox x:Name="IndentationComboBox"
-                Classes="shadcn"
-                HorizontalAlignment="Stretch"
-                SelectionChanged="OnIndentationSelectionChanged" />
+            <StackPanel Spacing="8">
+              <TextBlock x:Name="IndentationLabel" Classes="muted" Text="INDENTATION" FontSize="10.5" FontWeight="SemiBold" />
+              <ComboBox x:Name="IndentationComboBox"
+                        Classes="shadcn"
+                        HorizontalAlignment="Stretch"
+                        SelectionChanged="OnIndentationSelectionChanged" />
 
-      <CheckBox x:Name="ShowWhitespaceCheckBox"
-                Content="Show indentation (tab: -, space: .)"
-                FontSize="12"
-                IsCheckedChanged="OnShowWhitespaceChanged" />
+              <CheckBox x:Name="ShowWhitespaceCheckBox"
+                        Content="Show indentation (tab: -, space: .)"
+                        FontSize="12"
+                        IsCheckedChanged="OnShowWhitespaceChanged" />
 
-      <CheckBox x:Name="WordWrapCheckBox"
-                Content="Word wrap"
-                FontSize="12"
-                IsCheckedChanged="OnWordWrapChanged" />
-    </StackPanel>
-
-  </StackPanel>
+              <CheckBox x:Name="WordWrapCheckBox"
+                        Content="Word wrap"
+                        FontSize="12"
+                        IsCheckedChanged="OnWordWrapChanged" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+  </Grid>
 </UserControl>

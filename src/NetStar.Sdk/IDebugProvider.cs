@@ -164,7 +164,9 @@ public sealed record DebugExceptionInfo(
     string? Message = null,
     string? StackTrace = null,
     string? InnerExceptionType = null,
-    string? InnerExceptionMessage = null);
+    string? InnerExceptionMessage = null,
+    int VariablesReference = 0,
+    string? EvaluateName = null);
 
 /// <summary>
 /// Process entry returned when listing attachable processes.

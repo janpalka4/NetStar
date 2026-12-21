@@ -81,6 +81,11 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
     private (int Row, int Col)? _selAnchor;
     private (int Row, int Col)? _selEnd;
 
+    // Hoverovaný odkaz (soubor nebo URL) pod kurzorem.
+    private (int Row, TerminalLink Link)? _hoveredLink;
+    public string? WorkingDirectory { get; set; }
+    public event EventHandler<(string FilePath, int Line, int Column)>? FileLinkClicked;
+
     // Cache barev/štětců z motivu a ANSI palety.
     private IBrush? _defaultBgBrush;
     private IBrush? _defaultFgBrush;
@@ -397,12 +402,20 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         if (hovered != _isScrollbarHovered)
         {
             _isScrollbarHovered = hovered;
-            Cursor = new Cursor(hovered ? StandardCursorType.Arrow : StandardCursorType.Ibeam);
+            UpdatePointerCursor();
             InvalidateVisual();
         }
 
         if (!_isSelecting)
         {
+            var newHoveredLink = hovered ? null : HitTestLink(point);
+            if (!Equals(newHoveredLink, _hoveredLink))
+            {
+                _hoveredLink = newHoveredLink;
+                UpdatePointerCursor();
+                InvalidateVisual();
+            }
+
             return;
         }
 
@@ -413,10 +426,22 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
+        var changed = false;
         if (_isScrollbarHovered && !_isDraggingScrollbar)
         {
             _isScrollbarHovered = false;
-            Cursor = new Cursor(StandardCursorType.Ibeam);
+            changed = true;
+        }
+
+        if (_hoveredLink is not null)
+        {
+            _hoveredLink = null;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            UpdatePointerCursor();
             InvalidateVisual();
         }
     }
@@ -440,6 +465,91 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
             if (_selAnchor == _selEnd)
             {
                 ClearSelection();
+                var clickedLink = HitTestLink(e.GetPosition(this));
+                if (clickedLink is not null)
+                {
+                    ActivateLink(clickedLink.Value.Link);
+                }
+            }
+        }
+    }
+
+    private void UpdatePointerCursor()
+    {
+        if (_isScrollbarHovered)
+        {
+            Cursor = new Cursor(StandardCursorType.Arrow);
+        }
+        else if (_hoveredLink is not null)
+        {
+            Cursor = new Cursor(StandardCursorType.Hand);
+        }
+        else
+        {
+            Cursor = new Cursor(StandardCursorType.Ibeam);
+        }
+    }
+
+    private (int Row, TerminalLink Link)? HitTestLink(Point point)
+    {
+        if (_session is null)
+        {
+            return null;
+        }
+
+        var (row, col) = HitTestCell(point);
+        var snapshot = _session.Screen.CreateSnapshot(_scrollOffset);
+        if (row < 0 || row >= snapshot.Lines.Length)
+        {
+            return null;
+        }
+
+        var lineText = ExtractRowText(snapshot.Lines[row].Cells);
+        if (string.IsNullOrEmpty(lineText))
+        {
+            return null;
+        }
+
+        var links = TerminalLinkDetector.Detect(lineText, WorkingDirectory);
+        foreach (var link in links)
+        {
+            if (col >= link.Start && col < link.Start + link.Length)
+            {
+                return (row, link);
+            }
+        }
+
+        return null;
+    }
+
+    private static string ExtractRowText(TerminalCell[] cells)
+    {
+        var sb = new StringBuilder(cells.Length);
+        for (var i = 0; i < cells.Length; i++)
+        {
+            sb.Append(cells[i].Char == '\0' ? ' ' : cells[i].Char);
+        }
+
+        return sb.ToString();
+    }
+
+    private void ActivateLink(TerminalLink link)
+    {
+        if (link.Kind == TerminalLinkKind.File)
+        {
+            FileLinkClicked?.Invoke(this, (link.Target, link.Line, link.Column));
+        }
+        else if (link.Kind == TerminalLinkKind.Url)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link.Target)
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch
+            {
             }
         }
     }
@@ -669,6 +779,15 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
 
                 c = runEnd;
             }
+        }
+
+        // 2b) Podtržení odkazu pod kurzorem (soubory i URL).
+        if (_hoveredLink is var (linkRow, hoveredLink) && linkRow >= 0 && linkRow < snapshot.Rows)
+        {
+            var lx = PaddingX + hoveredLink.Start * _cellWidth;
+            var ly = PaddingY + (linkRow + 1) * _cellHeight - 2;
+            var linkBrush = ResolveBrush("Token.Syntax.Type") ?? _defaultFgBrush!;
+            context.DrawLine(new Pen(linkBrush, 1), new Point(lx, ly), new Point(lx + hoveredLink.Length * _cellWidth, ly));
         }
 
         // 3) Kurzor (blok při fokusu, obrys bez fokusu).

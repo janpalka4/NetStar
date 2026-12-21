@@ -213,6 +213,19 @@ public sealed class CodeEditorControl : Control
         }
     }
 
+    public (double LeftX, double TopY, double LineHeight) GetLineAnchor(int line)
+    {
+        var leftX = GetGutterWidth() + 16;
+        if (_document is null || _document.LineCount == 0)
+        {
+            return (leftX, 0, _lineHeight);
+        }
+
+        var lineIndex = Math.Clamp(line - 1, 0, _document.LineCount - 1);
+        var topY = GetLineTopY(lineIndex) - _verticalOffset;
+        return (leftX, topY, _lineHeight);
+    }
+
     private void EnsureDataTipPopup()
     {
         _dataTipPopup ??= new DebugDataTipPopup(this);

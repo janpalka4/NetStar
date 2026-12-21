@@ -73,6 +73,60 @@ public sealed class DebugServiceTests
         await service.StopAsync();
     }
 
+    [Fact]
+    public async Task ExceptionStop_PopulatesCurrentExceptionAndClearsOnContinue()
+    {
+        var expected = new DebugExceptionInfo(
+            ExceptionType: "System.InvalidOperationException",
+            Message: "Sequence contains no elements",
+            StackTrace: "   at Demo.Program.Main() in /tmp/Demo/Program.cs:line 18",
+            InnerExceptionType: "System.ArgumentNullException",
+            InnerExceptionMessage: "Value cannot be null",
+            VariablesReference: 77,
+            EvaluateName: "$exception");
+
+        var session = new FakeDebugSession { ExceptionInfo = expected };
+        var provider = new FakeDebugAdapterProvider(session);
+        await using var service = new DebugService();
+        service.Register(provider);
+        service.SetWorkspaceRoot("/tmp/fake-workspace");
+
+        var profile = new LaunchProfile { Id = "p1", Name = "Default" };
+        Assert.True(await service.StartDebuggingAsync(profile, buildFirst: false));
+
+        var exceptionReceived = new TaskCompletionSource<DebugExceptionInfo?>();
+        service.CurrentExceptionChanged += (_, info) =>
+        {
+            if (info is not null)
+            {
+                exceptionReceived.TrySetResult(info);
+            }
+        };
+
+        session.RaiseEvent(new DebugEvent
+        {
+            Kind = DebugEventKind.Stopped,
+            StopReason = DebugStopReason.Exception,
+            ThreadId = 42
+        });
+
+        var actual = await exceptionReceived.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(expected, actual);
+        Assert.Equal(77, service.CurrentException?.VariablesReference);
+        Assert.Equal("$exception", service.CurrentException?.EvaluateName);
+
+        var formatted = StackTraceParser.FormatException(actual!);
+        var parsed = StackTraceParser.Parse(formatted);
+        Assert.Contains(parsed, e => e.Kind == StackTraceEntryKind.ExceptionHeader && e.ExceptionType == expected.ExceptionType && !e.IsInnerException);
+        Assert.Contains(parsed, e => e.Kind == StackTraceEntryKind.ExceptionHeader && e.ExceptionType == expected.InnerExceptionType && e.IsInnerException);
+        Assert.Contains(parsed, e => e.Kind == StackTraceEntryKind.Frame && e.FilePath == "/tmp/Demo/Program.cs" && e.Line == 18);
+
+        await service.ContinueAsync();
+        Assert.Null(service.CurrentException);
+
+        await service.StopAsync();
+    }
+
     private sealed class FakeDebugAdapterProvider(FakeDebugSession session) : IDebugAdapterProvider
     {
         public string Id => "fake.debug";
@@ -95,6 +149,7 @@ public sealed class DebugServiceTests
         public int ContinueCalls { get; private set; }
         public int StepOverCalls { get; private set; }
         public int TerminateCalls { get; private set; }
+        public DebugExceptionInfo? ExceptionInfo { get; set; }
         public Action<string, IReadOnlyList<BreakpointSpec>>? OnSetBreakpoints { get; set; }
 
         public event EventHandler<DebugEvent>? EventReceived;
@@ -159,7 +214,7 @@ public sealed class DebugServiceTests
             Task.FromResult<IReadOnlyList<DebugModuleInfo>>([]);
 
         public Task<DebugExceptionInfo?> GetExceptionInfoAsync(int threadId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<DebugExceptionInfo?>(null);
+            Task.FromResult(ExceptionInfo);
 
         public Task TerminateAsync(CancellationToken cancellationToken = default)
         {

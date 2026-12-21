@@ -37,6 +37,7 @@ public partial class TerminalControl : UserControl, IDisposable
     private bool _disposed;
 
     public int InstanceCount => _instances.Count;
+    public event EventHandler<(string FilePath, int Line, int Column)>? FileLinkClicked;
 
     public TerminalControl()
     {
@@ -85,6 +86,11 @@ public partial class TerminalControl : UserControl, IDisposable
         }
 
         _workingDirectory = workingDirectory;
+        foreach (var inst in _instances)
+        {
+            inst.View.WorkingDirectory = workingDirectory;
+        }
+
         if (_instances.Count == 1 && _activeInstance is not null && !_activeInstance.Session.IsRunning)
         {
             StartSession(_activeInstance, _workingDirectory);
@@ -111,7 +117,8 @@ public partial class TerminalControl : UserControl, IDisposable
     private TerminalInstance CreateNewTab(string? workingDirectory, bool focus)
     {
         var session = new TerminalSession();
-        var view = new TerminalViewControl();
+        var view = new TerminalViewControl { WorkingDirectory = workingDirectory };
+        view.FileLinkClicked += (_, target) => FileLinkClicked?.Invoke(this, target);
         var instance = new TerminalInstance(_nextNumber++, session, view);
 
         if (_uiSettings is not null)

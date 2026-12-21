@@ -11,7 +11,7 @@ NetStar IDE provides a modular, language-agnostic debugging stack in `NetStar.Sd
 | `NetStar.Sdk` | `IDebugAdapterProvider`, `IDebugSession`, `BreakpointSpec`, `FunctionBreakpointSpec`, `ICallHierarchyProvider` | Minimal, backwards-compatible contracts with zero UI/Roslyn dependencies. |
 | `NetStar.Core` | `DebugService`, `BreakpointStore`, `WatchStore`, `StackTraceParser`, `DebugCommands` | Session state machine, live breakpoint synchronization, `.ns/debug.json` persistence, stack trace parsing, and `IIdeCommand` definitions. |
 | `NetStar.Plugin.CSharp` | `DapTransport`, `NetCoreDbgLocator`, `NetCoreDbgAdapterProvider`, `NetCoreDbgSession`, `DotNetProcessLister`, `CSharpCallHierarchyProvider` | DAP framing over stdio, `netcoredbg` lifecycle management, process listing for attach, and static Roslyn call hierarchy analysis. |
-| `NetStar.Avalonia` | `CodeEditorControl` (gutter & execution line), `DebugCallStackPanel`, `DebugVariablesPanel`, `DebugWatchPanel`, `DebugImmediatePanel`, `DebugBreakpointsPanel`, `DebugModulesPanel`, `StackTraceExplorerPanel`, `CallHierarchyPanel`, `AttachProcessWindow` | Theme-aware shadcn UI panels, Visual Studio keybindings, and editor integration. |
+| `NetStar.Avalonia` | `CodeEditorControl` (gutter & execution line), `DebugExceptionHelperPopup`, `DebugDataTipPopup`, `DebugCallStackPanel`, `DebugVariablesPanel`, `DebugWatchPanel`, `DebugImmediatePanel`, `DebugBreakpointsPanel`, `DebugModulesPanel`, `StackTraceExplorerPanel`, `CallHierarchyPanel`, `AttachProcessWindow` | Theme-aware shadcn UI panels, Visual Studio keybindings, and editor integration. |
 
 ---
 
@@ -65,6 +65,17 @@ NetStar IDE provides a modular, language-agnostic debugging stack in `NetStar.Sd
 ## Persistence (`.ns/debug.json`)
 
 Line breakpoints, function breakpoints, exception filters, and watch expressions are persisted per workspace in `<workspaceRoot>/.ns/debug.json`. `BreakpointStore.AdjustLinesForEdit` shifts or removes breakpoints automatically when lines are inserted or deleted.
+
+---
+
+## Exception Helper Popup & Stack Trace Integration
+
+When execution pauses with `DebugStopReason.Exception`, `DebugService` fetches `DebugExceptionInfo` asynchronously and exposes it through `CurrentException` and `CurrentExceptionChanged`:
+
+- **SDK Contract (`DebugExceptionInfo`)**: Includes optional `VariablesReference` (default `0`) and `EvaluateName` (default `null`) so debug adapters can expose the live exception object for interactive inspection while remaining backward compatible.
+- **Inline Popup (`DebugExceptionHelperPopup`)**: Anchored directly under the paused line in `CodeEditorControl`. Shows the exception type, concise message (plus inner exception summary when available), a collapsible **Inspect exception object** tree (`DebugObjectTreeView`, using `VariablesReference` or falling back to evaluating `EvaluateName` / `"$exception"`), and a **Send to Stack Trace Explorer** button.
+- **Call Stack Banner**: `DebugCallStackPanel` also displays a **Stack Trace Explorer** button on the exception banner.
+- **Stack Trace Explorer Loading**: `StackTraceParser.FormatException(DebugExceptionInfo)` formats the exception header, inner exception, and stack trace text for `StackTraceExplorerPanel.LoadStackTrace(string)`.
 
 ---
 

@@ -113,10 +113,13 @@ public partial class MainWindow : Window
         }
 
         _callStackPanel.NavigateRequested += OnNavigateRequested;
+        _callStackPanel.SendToStackTraceExplorerRequested += OnSendToStackTraceExplorerRequested;
+        _editorHost.SendExceptionToStackTraceRequested += OnSendToStackTraceExplorerRequested;
         _breakpointsPanel.NavigateRequested += OnNavigateRequested;
         _stackTracePanel.NavigateRequested += OnNavigateRequested;
         _callHierarchyPanel.NavigateRequested += OnNavigateRequested;
         _errorListPanel.NavigateRequested += OnNavigateRequested;
+        _terminalControl.FileLinkClicked += OnNavigateRequested;
 
         if (_launchService is not null)
         {
@@ -313,12 +316,117 @@ public partial class MainWindow : Window
 
     private Control BuildOutputPanel()
     {
+        var openExtTermBtn = new Button
+        {
+            Content = "Open External Terminal",
+            Classes = { "ghost" },
+            FontSize = 11.5,
+            Height = 24,
+            Padding = new Thickness(8, 2),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        openExtTermBtn.Click += (_, _) => OpenExternalTerminal();
+
+        var clearBtn = new Button
+        {
+            Content = "Clear",
+            Classes = { "ghost" },
+            FontSize = 11.5,
+            Height = 24,
+            Padding = new Thickness(8, 2),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        clearBtn.Click += (_, _) => _outputLogPanel.Children.Clear();
+
+        var toolbar = new Border
+        {
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(8, 4),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Spacing = 6,
+                Children = { openExtTermBtn, clearBtn }
+            }
+        };
+        toolbar.Bind(Border.BorderBrushProperty, toolbar.GetResourceObservable("Theme.Border"));
+
         _outputScrollViewer = new ScrollViewer
         {
             Padding = new Thickness(12, 8, 12, 12),
             Content = _outputLogPanel
         };
-        return _outputScrollViewer;
+
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        Grid.SetRow(toolbar, 0);
+        Grid.SetRow(_outputScrollViewer, 1);
+        root.Children.Add(toolbar);
+        root.Children.Add(_outputScrollViewer);
+        return root;
+    }
+
+    private void OpenExternalTerminal()
+    {
+        var workDir = !string.IsNullOrWhiteSpace(_currentTargetPath)
+            ? (Directory.Exists(_currentTargetPath) ? _currentTargetPath : Path.GetDirectoryName(_currentTargetPath))
+            : null;
+        if (string.IsNullOrWhiteSpace(workDir) || !Directory.Exists(workDir))
+        {
+            workDir = Environment.CurrentDirectory;
+        }
+
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
+                {
+                    WorkingDirectory = workDir,
+                    UseShellExecute = true
+                });
+                return;
+            }
+
+            if (OperatingSystem.IsMacOS())
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("open")
+                {
+                    ArgumentList = { "-a", "Terminal", workDir }
+                });
+                return;
+            }
+
+            string[] linuxTerminals = ["x-terminal-emulator", "kitty", "alacritty", "foot", "ghostty", "gnome-terminal", "konsole", "xterm"];
+            foreach (var term in linuxTerminals)
+            {
+                try
+                {
+                    var psi = new System.Diagnostics.ProcessStartInfo(term)
+                    {
+                        WorkingDirectory = workDir,
+                        UseShellExecute = false
+                    };
+                    if (term is "gnome-terminal" or "konsole")
+                    {
+                        psi.ArgumentList.Add($"--working-directory={workDir}");
+                    }
+
+                    System.Diagnostics.Process.Start(psi);
+                    AppendOutput($"Opened external terminal ({term}) in {workDir}.");
+                    return;
+                }
+                catch
+                {
+                }
+            }
+
+            AppendOutput("No supported external terminal emulator found on PATH.", isError: true);
+        }
+        catch (Exception ex)
+        {
+            AppendOutput($"Failed to open external terminal: {ex.Message}", isError: true);
+        }
     }
 
     private Control BuildPropertiesPanel(IReadOnlyList<LoadedPlugin> loadedPlugins)
@@ -358,19 +466,116 @@ public partial class MainWindow : Window
     private void AppendOutput(string message, bool isError = false)
     {
         var timestamp = DateTime.Now.ToString("HH:mm:ss");
-        var block = new TextBlock
+        var block = new SelectableTextBlock
         {
-            Text = $"[{timestamp}] {message}",
             FontSize = 12,
-            TextWrapping = TextWrapping.Wrap
+            TextWrapping = TextWrapping.Wrap,
+            FontFamily = new FontFamily("JetBrains Mono, Cascadia Code, Fira Code, monospace")
         };
-        if (isError)
+
+        var inlines = block.Inlines ??= new global::Avalonia.Controls.Documents.InlineCollection();
+
+        var tsRun = new global::Avalonia.Controls.Documents.Run($"[{timestamp}] ");
+        if (this.TryFindResource("Theme.MutedForeground", ActualThemeVariant, out var mutedRes) && mutedRes is IBrush mutedBrush)
         {
-            block.Bind(TextBlock.ForegroundProperty, block.GetResourceObservable("Token.Diagnostic.Error"));
+            tsRun.Foreground = mutedBrush;
         }
-        else
+        inlines.Add(tsRun);
+
+        var defaultFg = isError && this.TryFindResource("Token.Diagnostic.Error", ActualThemeVariant, out var errRes) && errRes is IBrush errBrush
+            ? errBrush
+            : (this.TryFindResource("Theme.Foreground", ActualThemeVariant, out var fgRes) && fgRes is IBrush fgBrush ? fgBrush : null);
+
+        var segments = NetStar.Core.Terminal.AnsiTextParser.Parse(message);
+        foreach (var seg in segments)
         {
-            block.Classes.Add("muted");
+            IBrush? segBrush = defaultFg;
+            if (!string.IsNullOrEmpty(seg.ForegroundHex) && Color.TryParse(seg.ForegroundHex, out var color))
+            {
+                segBrush = new SolidColorBrush(color);
+            }
+
+            var links = NetStar.Core.Terminal.TerminalLinkDetector.Detect(seg.Text, _currentTargetPath);
+            if (links.Count == 0)
+            {
+                var run = new global::Avalonia.Controls.Documents.Run(seg.Text)
+                {
+                    Foreground = segBrush,
+                    FontWeight = seg.Bold ? FontWeight.SemiBold : FontWeight.Normal,
+                    TextDecorations = seg.Underline ? TextDecorations.Underline : null
+                };
+                inlines.Add(run);
+                continue;
+            }
+
+            var pos = 0;
+            foreach (var link in links)
+            {
+                if (link.Start > pos)
+                {
+                    var plain = seg.Text[pos..link.Start];
+                    inlines.Add(new global::Avalonia.Controls.Documents.Run(plain)
+                    {
+                        Foreground = segBrush,
+                        FontWeight = seg.Bold ? FontWeight.SemiBold : FontWeight.Normal
+                    });
+                }
+
+                var linkText = seg.Text.Substring(link.Start, link.Length);
+                var linkBtn = new Button
+                {
+                    Content = new TextBlock
+                    {
+                        Text = linkText,
+                        FontSize = 12,
+                        TextDecorations = TextDecorations.Underline
+                    },
+                    Padding = new Thickness(0),
+                    Margin = new Thickness(0),
+                    BorderThickness = new Thickness(0),
+                    Background = Brushes.Transparent,
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                    VerticalAlignment = VerticalAlignment.Bottom
+                };
+                linkBtn.Bind(Button.ForegroundProperty, linkBtn.GetResourceObservable("Token.Syntax.Type"));
+                if (link.Kind == NetStar.Core.Terminal.TerminalLinkKind.Url)
+                {
+                    var url = link.Target;
+                    linkBtn.Click += (_, _) =>
+                    {
+                        try
+                        {
+                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url)
+                            {
+                                UseShellExecute = true
+                            });
+                        }
+                        catch (Exception ex)
+                        {
+                            AppendOutput($"Failed to open URL '{url}': {ex.Message}", isError: true);
+                        }
+                    };
+                }
+                else
+                {
+                    var file = link.Target;
+                    var line = link.Line;
+                    var col = link.Column;
+                    linkBtn.Click += (_, _) => OnNavigateRequested(this, (file, line, col));
+                }
+
+                inlines.Add(new global::Avalonia.Controls.Documents.InlineUIContainer(linkBtn));
+                pos = link.Start + link.Length;
+            }
+
+            if (pos < seg.Text.Length)
+            {
+                inlines.Add(new global::Avalonia.Controls.Documents.Run(seg.Text[pos..])
+                {
+                    Foreground = segBrush,
+                    FontWeight = seg.Bold ? FontWeight.SemiBold : FontWeight.Normal
+                });
+            }
         }
 
         _outputLogPanel.Children.Add(block);
@@ -548,7 +753,7 @@ public partial class MainWindow : Window
 
         BuildButton.IsEnabled = _launchService.CanBuild;
         RunButton.IsEnabled = _launchService.CanRun;
-        RunButton.IsVisible = state != LaunchState.Running;
+        UpdateActionButtonsVisibility();
         StopButton.IsVisible = _launchService.CanStop;
         StopButton.IsEnabled = _launchService.CanStop;
         RefreshProfilesButton.IsEnabled = !string.IsNullOrWhiteSpace(_currentTargetPath) && state == LaunchState.Idle;
@@ -748,11 +953,23 @@ public partial class MainWindow : Window
         _dockLayout.EnsurePanel(DockLayoutService.CallHierarchyPanelId, Loc.Get("callHierarchy.title"), DockZone.Right, defaultVisible: false);
     }
 
+    private void UpdateActionButtonsVisibility()
+    {
+        var launchRunning = _launchService?.State == LaunchState.Running;
+        var debugActive = _debugService is not null && _debugService.State != DebugSessionState.Idle;
+        var showStartButtons = !launchRunning && !debugActive;
+
+        BuildButton.IsVisible = showStartButtons;
+        RunButton.IsVisible = showStartButtons;
+        DebugButton.IsVisible = showStartButtons;
+    }
+
     private void OnDebugStateChanged(object? sender, DebugSessionState state) =>
         Dispatcher.UIThread.Post(() =>
         {
             var active = state != DebugSessionState.Idle;
             DebugActiveToolbar.IsVisible = active;
+            UpdateActionButtonsVisibility();
             var paused = state == DebugSessionState.Paused;
             DebugContinueIcon.IsVisible = paused;
             DebugPauseIcon.IsVisible = !paused;
@@ -971,8 +1188,20 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnToggleStackTraceClicked(object? sender, RoutedEventArgs e) =>
+    private async void OnToggleStackTraceClicked(object? sender, RoutedEventArgs e)
+    {
         ShowPanel(DockLayoutService.StackTraceExplorerPanelId);
+        if (!_stackTracePanel.HasStackTrace)
+        {
+            await _stackTracePanel.TryLoadFromClipboardAsync();
+        }
+    }
+
+    private void OnSendToStackTraceExplorerRequested(object? sender, string stackTraceText)
+    {
+        _stackTracePanel.LoadStackTrace(stackTraceText);
+        ShowPanel(DockLayoutService.StackTraceExplorerPanelId);
+    }
 
     private async void OnShowCallHierarchyClicked(object? sender, RoutedEventArgs e)
     {

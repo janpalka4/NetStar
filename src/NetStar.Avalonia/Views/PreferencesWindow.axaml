@@ -1,11 +1,13 @@
-<Window xmlns="https://github.com/avaloniaui"
+﻿<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:NetStar.Avalonia.Controls"
         x:Class="NetStar.Avalonia.Views.PreferencesWindow"
         Title="Preferences"
-        Width="380"
-        Height="705"
-        CanResize="False"
+        Width="800"
+        Height="600"
+        MinWidth="460"
+        MinHeight="400"
+        CanResize="True"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource Theme.Background}">
 
@@ -14,7 +16,6 @@
       <Grid RowDefinitions="*,Auto">
         <controls:CustomizationPanel x:Name="CustomizationPanelControl"
                                      Grid.Row="0"
-                                     Width="NaN"
                                      HorizontalAlignment="Stretch" />
         <Button x:Name="CloseButton"
                 Grid.Row="1"

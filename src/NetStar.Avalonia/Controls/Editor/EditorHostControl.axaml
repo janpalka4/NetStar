@@ -101,7 +101,10 @@
 
     <!-- Editor + Minimap + Optional Preview -->
     <Grid x:Name="EditorArea" Grid.Row="2" ColumnDefinitions="*,Auto,Auto,*" IsVisible="False">
-      <editor:CodeEditorControl x:Name="Editor" Grid.Column="0" />
+      <Grid Grid.Column="0">
+        <editor:CodeEditorControl x:Name="Editor" />
+        <Canvas x:Name="EditorOverlayCanvas" ClipToBounds="True" Background="{x:Null}" />
+      </Grid>
       <editor:MinimapControl x:Name="Minimap" Grid.Column="1" />
       <Border x:Name="PreviewSplitter"
               Grid.Column="2"
@@ -111,6 +114,14 @@
       <editor:DocumentPreviewControl x:Name="PreviewPane"
                                      Grid.Column="3"
                                      IsVisible="False" />
+      <editor:ImageViewerControl x:Name="ImageViewer"
+                                 Grid.Column="0"
+                                 Grid.ColumnSpan="4"
+                                 IsVisible="False" />
+      <editor:HexEditorControl x:Name="HexEditor"
+                               Grid.Column="0"
+                               Grid.ColumnSpan="4"
+                               IsVisible="False" />
     </Grid>
 
     <!-- Empty State -->

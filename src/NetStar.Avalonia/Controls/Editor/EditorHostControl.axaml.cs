@@ -4,6 +4,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using NetStar.Avalonia.Controls.Debug;
 using NetStar.Avalonia.Localization;
 using NetStar.Core.Debug;
 using NetStar.Core.Docking;
@@ -16,10 +17,13 @@ namespace NetStar.Avalonia.Controls.Editor;
 public partial class EditorHostControl : UserControl
 {
     private readonly List<TextDocument> _openDocuments = [];
+    private readonly Dictionary<TextDocument, FileViewerKind> _viewerKinds = [];
     private readonly DocumentHighlighter _highlighter;
     private readonly DocumentCompletionController _completionController;
     private readonly DocumentSignatureHelpController _signatureHelpController;
     private readonly DocumentCodeActionController _codeActionController;
+    private readonly DebugExceptionHelperPopup _exceptionHelperPopup = new();
+    private DebugService? _debugService;
     private LanguageProviderRegistry? _languageProviders;
     private TextDocument? _activeDocument;
     private bool _previewEnabled;
@@ -42,6 +46,7 @@ public partial class EditorHostControl : UserControl
     public event EventHandler<TextDocument>? DocumentSaved;
     public event EventHandler<string>? StatusMessage;
     public event EventHandler<(TextDocument Document, DockZone Zone)>? DocumentDockRequested;
+    public event EventHandler<string>? SendExceptionToStackTraceRequested;
 
     public EditorHostControl()
     {
@@ -52,7 +57,15 @@ public partial class EditorHostControl : UserControl
         _codeActionController = new DocumentCodeActionController(Editor);
 
         Editor.ViewportChanged += (_, _) =>
+        {
             Minimap.SetViewport(Editor.FirstVisibleLine, Editor.VisibleLineCount);
+            RepositionExceptionHelper();
+        };
+        EditorOverlayCanvas.Children.Add(_exceptionHelperPopup);
+        EditorOverlayCanvas.SizeChanged += (_, _) => RepositionExceptionHelper();
+        _exceptionHelperPopup.LayoutUpdatedRequested += (_, _) => Dispatcher.UIThread.Post(RepositionExceptionHelper);
+        _exceptionHelperPopup.SendToStackTraceExplorerRequested += (_, text) => SendExceptionToStackTraceRequested?.Invoke(this, text);
+        ActiveDocumentChanged += (_, _) => UpdateExceptionHelperVisibility();
         Editor.LineMarkersChanged += (_, markers) =>
             Minimap.SetLineMarkers(markers);
         Editor.CaretPositionChanged += (_, pos) =>
@@ -98,6 +111,7 @@ public partial class EditorHostControl : UserControl
     {
         Editor.Initialize(themeService, uiSettings);
         Editor.AttachDebugService(debugService);
+        AttachDebugServiceForExceptionOverlay(debugService);
         Minimap.AttachThemeService(themeService);
         PreviewPane.AttachThemeService(themeService);
         EmptyStateHost.Content = emptyState;
@@ -106,6 +120,81 @@ public partial class EditorHostControl : UserControl
         _completionController.Initialize(languageProviders);
         _signatureHelpController.Initialize(languageProviders);
         _codeActionController.Initialize(languageProviders);
+    }
+
+    private void AttachDebugServiceForExceptionOverlay(DebugService? debugService)
+    {
+        if (_debugService is not null)
+        {
+            _debugService.CurrentExceptionChanged -= OnDebugExceptionOverlayChanged;
+            _debugService.ActiveFrameChanged -= OnDebugExceptionOverlayFrameChanged;
+            _debugService.StateChanged -= OnDebugExceptionOverlayStateChanged;
+        }
+
+        _debugService = debugService;
+        if (_debugService is not null)
+        {
+            _debugService.CurrentExceptionChanged += OnDebugExceptionOverlayChanged;
+            _debugService.ActiveFrameChanged += OnDebugExceptionOverlayFrameChanged;
+            _debugService.StateChanged += OnDebugExceptionOverlayStateChanged;
+        }
+
+        UpdateExceptionHelperVisibility();
+    }
+
+    private void OnDebugExceptionOverlayChanged(object? sender, DebugExceptionInfo? info) =>
+        Dispatcher.UIThread.Post(UpdateExceptionHelperVisibility);
+
+    private void OnDebugExceptionOverlayFrameChanged(object? sender, DebugStackFrame? frame) =>
+        Dispatcher.UIThread.Post(UpdateExceptionHelperVisibility);
+
+    private void OnDebugExceptionOverlayStateChanged(object? sender, DebugSessionState state)
+    {
+        if (state != DebugSessionState.Paused)
+        {
+            Dispatcher.UIThread.Post(() => _exceptionHelperPopup.Hide());
+        }
+    }
+
+    private void UpdateExceptionHelperVisibility()
+    {
+        if (_debugService is null || _debugService.State != DebugSessionState.Paused || _activeDocument is null)
+        {
+            _exceptionHelperPopup.Hide();
+            return;
+        }
+
+        var exception = _debugService.CurrentException;
+        var frame = _debugService.ActiveFrame;
+        if (exception is null ||
+            frame is null ||
+            string.IsNullOrWhiteSpace(frame.FilePath) ||
+            frame.Line is not > 0 ||
+            string.IsNullOrWhiteSpace(_activeDocument.FilePath) ||
+            !string.Equals(Path.GetFullPath(frame.FilePath), Path.GetFullPath(_activeDocument.FilePath), StringComparison.OrdinalIgnoreCase))
+        {
+            _exceptionHelperPopup.Hide();
+            return;
+        }
+
+        _exceptionHelperPopup.Show(_debugService, exception, frame.Line.Value);
+        RepositionExceptionHelper();
+    }
+
+    private void RepositionExceptionHelper()
+    {
+        if (!_exceptionHelperPopup.IsOpen || _exceptionHelperPopup.ExceptionLine is not int line)
+        {
+            return;
+        }
+
+        var (leftX, topY, lineHeight) = Editor.GetLineAnchor(line);
+        _exceptionHelperPopup.PositionRelativeToLine(
+            leftX,
+            topY,
+            lineHeight,
+            EditorOverlayCanvas.Bounds.Width,
+            EditorOverlayCanvas.Bounds.Height);
     }
 
     public async Task OpenFileAsync(string filePath, CancellationToken cancellationToken = default)
@@ -120,6 +209,17 @@ public partial class EditorHostControl : UserControl
         if (existing is not null)
         {
             ActivateDocument(existing);
+            return;
+        }
+
+        var kind = FileViewerClassifier.Classify(filePath);
+        if (kind is FileViewerKind.Image or FileViewerKind.Binary)
+        {
+            var placeholder = new TextDocument(string.Empty, filePath);
+            _viewerKinds[placeholder] = kind;
+            _openDocuments.Add(placeholder);
+            ActivateDocument(placeholder);
+            StatusMessage?.Invoke(this, $"Opened {placeholder.DisplayName} ({kind})");
             return;
         }
 
@@ -154,6 +254,7 @@ public partial class EditorHostControl : UserControl
         }
 
         _openDocuments.RemoveAt(index);
+        _viewerKinds.Remove(document);
         if (_activeDocument == document)
         {
             var next = _openDocuments.Count == 0
@@ -205,9 +306,45 @@ public partial class EditorHostControl : UserControl
     public void ActivateDocument(TextDocument? document)
     {
         _activeDocument = document;
-        Editor.SetDocument(document);
-        Minimap.SetDocument(document);
-        _highlighter.AttachDocument(document);
+        var kind = document is not null && _viewerKinds.TryGetValue(document, out var k)
+            ? k
+            : FileViewerKind.Text;
+
+        var isText = kind == FileViewerKind.Text;
+        var isImage = kind == FileViewerKind.Image;
+        var isBinary = kind == FileViewerKind.Binary;
+
+        Editor.IsVisible = isText;
+        Minimap.IsVisible = isText;
+        ImageViewer.IsVisible = isImage;
+        HexEditor.IsVisible = isBinary;
+
+        if (isText)
+        {
+            Editor.SetDocument(document);
+            Minimap.SetDocument(document);
+            _highlighter.AttachDocument(document);
+        }
+        else
+        {
+            Editor.SetDocument(null);
+            Minimap.SetDocument(null);
+            _highlighter.AttachDocument(null);
+            _exceptionHelperPopup.Hide();
+            PreviewToggleButton.IsVisible = false;
+            PreviewSplitter.IsVisible = false;
+            PreviewPane.IsVisible = false;
+
+            if (isImage && !string.IsNullOrWhiteSpace(document?.FilePath))
+            {
+                ImageViewer.LoadFile(document.FilePath);
+            }
+            else if (isBinary && !string.IsNullOrWhiteSpace(document?.FilePath))
+            {
+                HexEditor.LoadFile(document.FilePath);
+            }
+        }
+
         _completionController.Reset();
         _signatureHelpController.Reset();
         _codeActionController.Reset();
@@ -217,14 +354,23 @@ public partial class EditorHostControl : UserControl
         EditorArea.IsVisible = hasDoc;
         EmptyStateHost.IsVisible = !hasDoc;
 
-        UpdatePreviewAvailability();
-        ScheduleNavigationRefresh(immediate: true);
+        if (isText)
+        {
+            UpdatePreviewAvailability();
+            ScheduleNavigationRefresh(immediate: true);
+        }
+        else
+        {
+            NavigationBarBorder.IsVisible = false;
+        }
+
         RebuildTabs();
         ActiveDocumentChanged?.Invoke(this, document);
 
         if (hasDoc)
         {
-            Editor.Focus();
+            if (isText) Editor.Focus();
+            else if (isBinary) HexEditor.Focus();
         }
     }
 
