@@ -37,6 +37,20 @@ public sealed class GitUtilsLanguageProvider : ILanguageProvider
     public ICompletionProvider? CompletionProvider => null;
     public IDiagnosticProvider? DiagnosticProvider => null;
     public ISignatureHelpProvider? SignatureHelpProvider => null;
+    public IGitDiffProvider? GitDiffProvider { get; } = new GitDiffProvider();
+    public IGitBlameProvider? GitBlameProvider { get; } = new GitBlameProviderImpl();
+}
+
+internal sealed class GitBlameProviderImpl : IGitBlameProvider
+{
+    public async Task<GitBlameLineInfo?> GetBlameForLineAsync(
+        string filePath,
+        int lineNumber,
+        CancellationToken cancellationToken)
+    {
+        var info = await GitBlameAndConflictHelper.GetBlameForLineAsync(filePath, lineNumber, cancellationToken).ConfigureAwait(false);
+        return info is null ? null : new GitBlameLineInfo(info.CommitHash, info.Author, info.Summary);
+    }
 }
 
 public sealed class GitUtilsSyntaxHighlighter : ISyntaxHighlightProvider

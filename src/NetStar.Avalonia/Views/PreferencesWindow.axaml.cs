@@ -18,7 +18,7 @@ public partial class PreferencesWindow : Window
         ApplyLocalization();
     }
 
-    public PreferencesWindow(IThemeService themeService, UiSettingsService uiSettings) : this()
+    public PreferencesWindow(IThemeService themeService, UiSettingsService uiSettings, KeybindingService? keybindings = null) : this()
     {
         _uiSettings = uiSettings;
         _uiSettings.UiScaleChanged += OnUiScaleChanged;
@@ -26,6 +26,10 @@ public partial class PreferencesWindow : Window
         ApplyScale(_uiSettings.UiScale);
 
         CustomizationPanelControl.Initialize(themeService, uiSettings);
+        if (keybindings is not null)
+        {
+            KeybindingsPanelControl.AttachService(keybindings);
+        }
     }
 
     private void ApplyLocalization()

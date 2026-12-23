@@ -36,6 +36,16 @@ public partial class EditorHostControl : UserControl
     private CancellationTokenSource? _referencesCts;
     private readonly Stack<(string? FilePath, int Line, int Column)> _navigationBackStack = new();
     private bool _isNavigatingBack;
+    private readonly Stack<RefactoringUndoTransaction> _refactoringUndoStack = new();
+    private readonly Stack<SelectionRange> _structuralSelectionHistory = new();
+    private CodeCleanupProfile _cleanupProfile = new();
+
+    private sealed record RefactoringUndoTransaction(
+        string Title,
+        IReadOnlyList<(string FilePath, string PreviousText)> ModifiedFiles,
+        string? RenamedFromPath = null,
+        string? RenamedToPath = null,
+        string? CreatedFilePath = null);
 
     public void AttachWorkspaceRootProvider(Func<string?> provider) => _workspaceRootProvider = provider;
 
@@ -137,14 +147,30 @@ public partial class EditorHostControl : UserControl
         {
             CaretPositionChanged?.Invoke(this, pos);
             SyncNavigationSelectionForLine(pos.Line);
+            _ = RefreshInlineBlameAsync(_activeDocument, pos.Line);
         };
         Editor.DefinitionRequested += OnDefinitionRequested;
         Editor.ImplementationsRequested += OnImplementationsRequested;
         Editor.ReferencesRequested += OnReferencesRequested;
         Editor.NavigateBackRequested += OnNavigateBackRequested;
+        Editor.MultiFileCodeActionRequested += OnMultiFileCodeActionRequested;
+        Editor.ExpandSelectionRequested += async (_, _) => await ExpandStructuralSelectionAsync();
+        Editor.ShrinkSelectionRequested += (_, _) => ShrinkStructuralSelection();
+        Editor.SnippetExpander = (doc, offset) =>
+            _languageProviders?.GetForDocument(doc)?.SnippetProvider?.TryExpand(doc, offset);
         Editor.ContextFlyout = BuildEditorContextMenu();
-        Editor.SaveRequested += async (_, doc) =>
-            await SaveDocumentAsync(doc);
+        Editor.SaveRequested += async (_, _) =>
+        {
+            var savedCount = await SaveAllDirtyDocumentsAsync();
+            if (savedCount == 1)
+            {
+                StatusMessage?.Invoke(this, Loc.Format("status.fileSaved", _activeDocument?.DisplayName ?? "document"));
+            }
+            else if (savedCount > 1)
+            {
+                StatusMessage?.Invoke(this, $"Saved {savedCount} documents.");
+            }
+        };
         Editor.DocumentModified += (_, _) =>
         {
             RebuildTabs();
@@ -383,6 +409,31 @@ public partial class EditorHostControl : UserControl
         DetachDocument(document);
     }
 
+    public async Task RequestCloseDocumentAsync(TextDocument document)
+    {
+        if (!_openDocuments.Contains(document))
+        {
+            return;
+        }
+
+        if (document.IsDirty)
+        {
+            var owner = TopLevel.GetTopLevel(this) as Window;
+            var choice = await ExplorerDialogs.ShowUnsavedChangesAsync(owner, [document.DisplayName]);
+            if (choice == UnsavedChangesChoice.Cancel)
+            {
+                return;
+            }
+
+            if (choice == UnsavedChangesChoice.SaveAll)
+            {
+                await SaveDocumentAsync(document);
+            }
+        }
+
+        DetachDocument(document);
+    }
+
     public void DetachDocument(TextDocument document)
     {
         var index = _openDocuments.IndexOf(document);
@@ -415,7 +466,15 @@ public partial class EditorHostControl : UserControl
         }
 
         await document.SaveAsync();
+        var rootPath = _workspaceRootProvider?.Invoke();
+        if (!string.IsNullOrWhiteSpace(rootPath) && !string.IsNullOrWhiteSpace(document.FilePath))
+        {
+            var history = new NetStar.Core.Workspace.LocalHistoryService(rootPath);
+            _ = history.SaveSnapshotAsync(document.FilePath, document.GetText());
+        }
+
         RebuildTabs();
+        _ = RefreshGitGutterAsync(document);
         DocumentSaved?.Invoke(this, document);
         StatusMessage?.Invoke(this, Loc.Format("status.fileSaved", document.DisplayName));
     }
@@ -497,6 +556,7 @@ public partial class EditorHostControl : UserControl
             UpdatePreviewAvailability();
             ScheduleNavigationRefresh(immediate: true);
             UpdateSqlToolbarVisibility(document);
+            _ = RefreshGitGutterAsync(document);
         }
         else
         {
@@ -650,7 +710,7 @@ public partial class EditorHostControl : UserControl
                 Margin = new Thickness(0, 0, 6, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
-            closeButton.Click += (_, _) => CloseDocument(doc);
+            closeButton.Click += (_, _) => _ = RequestCloseDocumentAsync(doc);
 
             var tabContent = new StackPanel
             {
@@ -690,7 +750,7 @@ public partial class EditorHostControl : UserControl
         menu.Items.Add(new Separator());
 
         var closeItem = new MenuItem { Header = Loc.Get("editor.closeDocument") };
-        closeItem.Click += (_, _) => CloseDocument(doc);
+        closeItem.Click += (_, _) => _ = RequestCloseDocumentAsync(doc);
         menu.Items.Add(closeItem);
 
         return menu;
@@ -1061,7 +1121,734 @@ public partial class EditorHostControl : UserControl
         };
         menu.Items.Add(showUsages);
 
+        menu.Items.Add(new Separator());
+
+        var cutItem = new MenuItem { Header = "Cut (Ctrl+X)" };
+        cutItem.Click += async (_, _) => await Editor.CutSelectionAsync();
+        menu.Items.Add(cutItem);
+
+        var copyItem = new MenuItem { Header = "Copy (Ctrl+C)" };
+        copyItem.Click += async (_, _) => await Editor.CopySelectionAsync();
+        menu.Items.Add(copyItem);
+
+        var pasteItem = new MenuItem { Header = "Paste (Ctrl+V)" };
+        pasteItem.Click += async (_, _) => await Editor.PasteAsync();
+        menu.Items.Add(pasteItem);
+
+        menu.Items.Add(new Separator());
+
+        var renameItem = new MenuItem { Header = "Rename... (Ctrl+R, Ctrl+R / F2)" };
+        renameItem.Click += async (_, _) => await RequestRenameAsync();
+        menu.Items.Add(renameItem);
+
+        var cleanupItem = new MenuItem { Header = "Code Cleanup... (Ctrl+K, Ctrl+E)" };
+        cleanupItem.Click += async (_, _) => await RequestCodeCleanupAsync();
+        menu.Items.Add(cleanupItem);
+
+        var changeSigItem = new MenuItem { Header = "Change Signature... (Ctrl+R, Ctrl+O)" };
+        changeSigItem.Click += async (_, _) => await RequestChangeSignatureAsync();
+        menu.Items.Add(changeSigItem);
+
+        var safeDeleteItem = new MenuItem { Header = "Safe Delete... (Alt+Delete)" };
+        safeDeleteItem.Click += async (_, _) => await RequestSafeDeleteAsync();
+        menu.Items.Add(safeDeleteItem);
+
+        var undoRefactorItem = new MenuItem { Header = "Undo Last Refactoring (Ctrl+Shift+U)" };
+        undoRefactorItem.Click += async (_, _) => await UndoLastRefactoringAsync();
+        menu.Items.Add(undoRefactorItem);
+
+        var localHistoryItem = new MenuItem { Header = "Local History..." };
+        localHistoryItem.Click += async (_, _) => await ShowLocalHistoryAsync();
+        menu.Items.Add(localHistoryItem);
+
+        menu.Items.Add(new Separator());
+
+        var conflictCurrent = new MenuItem { Header = "Merge Conflict: Accept Current" };
+        conflictCurrent.Click += (_, _) => ResolveConflictAtCaret(0);
+        menu.Items.Add(conflictCurrent);
+
+        var conflictIncoming = new MenuItem { Header = "Merge Conflict: Accept Incoming" };
+        conflictIncoming.Click += (_, _) => ResolveConflictAtCaret(1);
+        menu.Items.Add(conflictIncoming);
+
+        var conflictBoth = new MenuItem { Header = "Merge Conflict: Accept Both" };
+        conflictBoth.Click += (_, _) => ResolveConflictAtCaret(2);
+        menu.Items.Add(conflictBoth);
+
+        var quickActionItem = new MenuItem { Header = "Quick Actions & Refactorings (Ctrl+. / Alt+Enter)" };
+        quickActionItem.Click += (_, _) => Editor.TriggerCodeActions();
+        menu.Items.Add(quickActionItem);
+
         return menu;
+    }
+
+    public async Task RequestRenameAsync()
+    {
+        if (_activeDocument is null || _languageProviders is null)
+        {
+            return;
+        }
+
+        var provider = _languageProviders.GetForDocument(_activeDocument)?.RenameProvider;
+        if (provider is null)
+        {
+            StatusMessage?.Invoke(this, "Rename is not supported for this document.");
+            return;
+        }
+
+        var pos = Editor.CaretOffset;
+        var target = await provider.PrepareRenameAsync(_activeDocument, pos, CancellationToken.None);
+        if (target is null)
+        {
+            StatusMessage?.Invoke(this, "No renameable symbol at cursor.");
+            return;
+        }
+
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        var dialogResult = await RefactoringDialogs.ShowRenameDialogAsync(
+            owner,
+            target,
+            name => !string.IsNullOrWhiteSpace(name) &&
+                    (char.IsLetter(name[0]) || name[0] == '_') &&
+                    name.All(c => char.IsLetterOrDigit(c) || c == '_'));
+        if (dialogResult is null || string.Equals(dialogResult.NewName, target.SymbolName, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var result = await provider.RenameAsync(_activeDocument, pos, dialogResult.NewName, dialogResult.RenameFile, CancellationToken.None);
+        if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            StatusMessage?.Invoke(this, result.ErrorMessage);
+            return;
+        }
+
+        var updatedCount = await ApplyFileEditsListAsync(result.FileEdits, $"Rename '{target.SymbolName}' to '{dialogResult.NewName}'",
+            result.RenameFromFilePath, result.RenameToFilePath);
+
+        if (!string.IsNullOrWhiteSpace(result.RenameFromFilePath) &&
+            !string.IsNullOrWhiteSpace(result.RenameToFilePath) &&
+            File.Exists(result.RenameFromFilePath) &&
+            !File.Exists(result.RenameToFilePath))
+        {
+            try
+            {
+                File.Move(result.RenameFromFilePath, result.RenameToFilePath);
+                var openDoc = _openDocuments.FirstOrDefault(d =>
+                    string.Equals(d.FilePath, result.RenameFromFilePath, StringComparison.OrdinalIgnoreCase));
+                if (openDoc is not null)
+                {
+                    openDoc.SetFilePath(result.RenameToFilePath);
+                }
+
+                RebuildTabs();
+            }
+            catch (Exception ex)
+            {
+                StatusMessage?.Invoke(this, $"Symbol renamed, but failed to rename file: {ex.Message}");
+                return;
+            }
+        }
+
+        StatusMessage?.Invoke(this, $"Renamed '{target.SymbolName}' to '{dialogResult.NewName}' ({updatedCount} file(s)).");
+    }
+
+    public async Task RequestCodeCleanupAsync()
+    {
+        if (_activeDocument is null || _languageProviders is null)
+        {
+            return;
+        }
+
+        var provider = _languageProviders.GetForDocument(_activeDocument)?.CodeCleanupProvider;
+        if (provider is null)
+        {
+            StatusMessage?.Invoke(this, "Code cleanup is not supported for this document.");
+            return;
+        }
+
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        LoadCleanupProfileFromWorkspace();
+        var dialogResult = await RefactoringDialogs.ShowCleanupScopeDialogAsync(owner, _cleanupProfile);
+        if (dialogResult is null)
+        {
+            return;
+        }
+
+        _cleanupProfile = dialogResult.Profile;
+        SaveCleanupProfileToWorkspace();
+
+        StatusMessage?.Invoke(this, $"Running code cleanup ({dialogResult.Scope})...");
+        var edits = await provider.CleanupAsync(_activeDocument, dialogResult.Scope, new FormattingOptions(), dialogResult.Profile, CancellationToken.None);
+        if (edits.Count == 0)
+        {
+            StatusMessage?.Invoke(this, "Code cleanup: no changes needed.");
+            return;
+        }
+
+        var updated = await ApplyFileEditsListAsync(edits, $"Code Cleanup ({dialogResult.Scope})");
+        StatusMessage?.Invoke(this, $"Code cleanup complete ({updated} file(s) updated).");
+    }
+
+    public async Task RequestChangeSignatureAsync()
+    {
+        if (_activeDocument is null || _languageProviders is null)
+        {
+            return;
+        }
+
+        var provider = _languageProviders.GetForDocument(_activeDocument)?.ChangeSignatureProvider;
+        if (provider is null)
+        {
+            StatusMessage?.Invoke(this, "Change signature is not supported for this document.");
+            return;
+        }
+
+        var pos = Editor.CaretOffset;
+        var info = await provider.PrepareChangeSignatureAsync(_activeDocument, pos, CancellationToken.None);
+        if (info is null)
+        {
+            StatusMessage?.Invoke(this, "Place cursor on a method or constructor to change its signature.");
+            return;
+        }
+
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        var request = await RefactoringDialogs.ShowChangeSignatureDialogAsync(owner, info);
+        if (request is null)
+        {
+            return;
+        }
+
+        var result = await provider.ApplyChangeSignatureAsync(_activeDocument, pos, request, CancellationToken.None);
+        if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            StatusMessage?.Invoke(this, result.ErrorMessage);
+            return;
+        }
+
+        var updated = await ApplyFileEditsListAsync(result.FileEdits, $"Change signature of '{info.MethodName}'");
+        StatusMessage?.Invoke(this, $"Updated signature of '{info.MethodName}' ({updated} file(s)).");
+    }
+
+    public async Task RequestSafeDeleteAsync()
+    {
+        if (_activeDocument is null || _languageProviders is null)
+        {
+            return;
+        }
+
+        var provider = _languageProviders.GetForDocument(_activeDocument)?.SafeDeleteProvider;
+        if (provider is null)
+        {
+            StatusMessage?.Invoke(this, "Safe delete is not supported for this document.");
+            return;
+        }
+
+        var check = await provider.CheckSafeDeleteAsync(_activeDocument, Editor.CaretOffset, CancellationToken.None);
+        if (check is null)
+        {
+            StatusMessage?.Invoke(this, "No symbol at cursor for safe delete.");
+            return;
+        }
+
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        var proceed = await RefactoringDialogs.ShowSafeDeleteDialogAsync(owner, check);
+        if (proceed)
+        {
+            if (check.DeleteEdits is { Count: > 0 } && _activeDocument is not null && !string.IsNullOrWhiteSpace(_activeDocument.FilePath))
+            {
+                await ApplyFileEditsListAsync([new FileTextEdits(_activeDocument.FilePath, check.DeleteEdits)], $"Safe delete '{check.SymbolName}'");
+                StatusMessage?.Invoke(this, $"Deleted '{check.SymbolName}'.");
+            }
+            else
+            {
+                StatusMessage?.Invoke(this, $"Safe delete check confirmed for '{check.SymbolName}' ({check.References.Count} usage(s)).");
+            }
+        }
+    }
+
+    private async Task ExpandStructuralSelectionAsync()
+    {
+        if (_activeDocument is null || _languageProviders is null)
+        {
+            return;
+        }
+
+        var provider = _languageProviders.GetForDocument(_activeDocument)?.StructuralSelectionProvider;
+        if (provider is null)
+        {
+            return;
+        }
+
+        var (selStart, selEnd) = Editor.GetSelectionBoundsOrCaret();
+        var chain = await provider.GetSelectionChainAsync(_activeDocument, selStart, selEnd, CancellationToken.None);
+        var currentLen = selEnd - selStart;
+        var next = chain.FirstOrDefault(r => r.Start <= selStart && r.Start + r.Length >= selEnd && r.Length > currentLen);
+        if (next.Length > 0)
+        {
+            _structuralSelectionHistory.Push(new SelectionRange(selStart, currentLen));
+            Editor.SelectRange(next.Start, next.Length);
+        }
+    }
+
+    private void ShrinkStructuralSelection()
+    {
+        if (_structuralSelectionHistory.Count == 0)
+        {
+            return;
+        }
+
+        var prev = _structuralSelectionHistory.Pop();
+        Editor.SelectRange(prev.Start, prev.Length);
+    }
+
+    private async Task RefreshGitGutterAsync(TextDocument? document)
+    {
+        if (document is null || string.IsNullOrWhiteSpace(document.FilePath) || _languageProviders is null)
+        {
+            Editor.SetGitLineChanges(null);
+            return;
+        }
+
+        var gitProvider = _languageProviders.Providers
+            .Select(p => p.GitDiffProvider)
+            .FirstOrDefault(p => p is not null);
+        if (gitProvider is null)
+        {
+            return;
+        }
+
+        var markers = await gitProvider.GetLineChangesAsync(document.FilePath, CancellationToken.None);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_activeDocument == document)
+            {
+                Editor.SetGitLineChanges(markers);
+            }
+        });
+    }
+
+    public async Task UndoLastRefactoringAsync()
+    {
+        if (_refactoringUndoStack.Count == 0)
+        {
+            StatusMessage?.Invoke(this, "No refactoring transaction to undo.");
+            return;
+        }
+
+        var tx = _refactoringUndoStack.Pop();
+        if (!string.IsNullOrWhiteSpace(tx.CreatedFilePath) && File.Exists(tx.CreatedFilePath))
+        {
+            try
+            {
+                var doc = _openDocuments.FirstOrDefault(d => string.Equals(d.FilePath, tx.CreatedFilePath, StringComparison.OrdinalIgnoreCase));
+                if (doc is not null) DetachDocument(doc);
+                File.Delete(tx.CreatedFilePath);
+            }
+            catch
+            {
+                // Ignore delete failure.
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(tx.RenamedFromPath) && !string.IsNullOrWhiteSpace(tx.RenamedToPath) && File.Exists(tx.RenamedToPath))
+        {
+            try
+            {
+                File.Move(tx.RenamedToPath, tx.RenamedFromPath);
+                var doc = _openDocuments.FirstOrDefault(d => string.Equals(d.FilePath, tx.RenamedToPath, StringComparison.OrdinalIgnoreCase));
+                doc?.SetFilePath(tx.RenamedFromPath);
+            }
+            catch
+            {
+                // Ignore rename failure.
+            }
+        }
+
+        foreach (var (filePath, previousText) in tx.ModifiedFiles)
+        {
+            var openDoc = _openDocuments.FirstOrDefault(d => string.Equals(d.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+            if (openDoc is not null)
+            {
+                openDoc.Replace(0, openDoc.Length, previousText);
+            }
+            else if (File.Exists(filePath))
+            {
+                await File.WriteAllTextAsync(filePath, previousText);
+            }
+        }
+
+        RebuildTabs();
+        StatusMessage?.Invoke(this, $"Undid refactoring '{tx.Title}'.");
+    }
+
+    private void LoadCleanupProfileFromWorkspace()
+    {
+        var root = _workspaceRootProvider?.Invoke();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+
+        try
+        {
+            var path = Path.Combine(root, ".ns", "workspace.json");
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            var json = File.ReadAllText(path);
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("codeCleanup", out var cc))
+            {
+                var parsed = System.Text.Json.JsonSerializer.Deserialize<CodeCleanupProfile>(cc.GetRawText());
+                if (parsed is not null)
+                {
+                    _cleanupProfile = parsed;
+                }
+            }
+        }
+        catch
+        {
+            // Keep default profile on malformed workspace.json.
+        }
+    }
+
+    private void SaveCleanupProfileToWorkspace()
+    {
+        var root = _workspaceRootProvider?.Invoke();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+
+        try
+        {
+            var nsDir = Path.Combine(root, ".ns");
+            Directory.CreateDirectory(nsDir);
+            var path = Path.Combine(nsDir, "workspace.json");
+            var dict = new Dictionary<string, object>();
+            if (File.Exists(path))
+            {
+                var existing = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(File.ReadAllText(path));
+                if (existing is not null)
+                {
+                    foreach (var (k, v) in existing)
+                    {
+                        dict[k] = v;
+                    }
+                }
+            }
+
+            dict["codeCleanup"] = _cleanupProfile;
+            var json = System.Text.Json.JsonSerializer.Serialize(dict, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(path, json);
+        }
+        catch
+        {
+            // Ignore persistence failures.
+        }
+    }
+
+    public async Task RequestNamedRefactoringAsync(string titlePrefix)
+    {
+        if (_activeDocument is null || _languageProviders is null)
+        {
+            return;
+        }
+
+        var providers = _languageProviders.GetCodeActionProviders(_activeDocument);
+        if (providers.Count == 0)
+        {
+            return;
+        }
+
+        var (selStart, selEnd) = Editor.GetSelectionBoundsOrCaret();
+        foreach (var provider in providers)
+        {
+            var actions = selEnd > selStart
+                ? await provider.GetCodeActionsAsync(_activeDocument, selStart, selEnd, CancellationToken.None)
+                : await provider.GetCodeActionsAsync(_activeDocument, Editor.CaretOffset, CancellationToken.None);
+
+            var match = actions.FirstOrDefault(a =>
+                a.Title.StartsWith(titlePrefix, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                if (match.AdditionalFileEdits is { Count: > 0 } || !string.IsNullOrWhiteSpace(match.NewFilePath))
+                {
+                    OnMultiFileCodeActionRequested(this, match);
+                }
+                else
+                {
+                    Editor.ApplyEditsToCurrentDocument(match.Edits);
+                }
+
+                StatusMessage?.Invoke(this, $"Applied '{match.Title}'.");
+                return;
+            }
+        }
+
+        StatusMessage?.Invoke(this, $"'{titlePrefix}' is not available at the current position.");
+    }
+
+    private async Task ShowLocalHistoryAsync()
+    {
+        var root = _workspaceRootProvider?.Invoke();
+        if (_activeDocument is null || string.IsNullOrWhiteSpace(_activeDocument.FilePath) || string.IsNullOrWhiteSpace(root))
+        {
+            StatusMessage?.Invoke(this, "Local History requires a saved file inside a workspace.");
+            return;
+        }
+
+        var history = new NetStar.Core.Workspace.LocalHistoryService(root);
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        var restored = await LocalHistoryDialog.ShowAsync(owner, history, _activeDocument.FilePath, _activeDocument.GetText());
+        if (restored is not null)
+        {
+            _activeDocument.Replace(0, _activeDocument.Length, restored);
+            RebuildTabs();
+            StatusMessage?.Invoke(this, $"Restored snapshot for '{_activeDocument.DisplayName}'.");
+        }
+    }
+
+    private void ResolveConflictAtCaret(int mode)
+    {
+        if (_activeDocument is null)
+        {
+            return;
+        }
+
+        var text = _activeDocument.GetText();
+        var caret = Editor.CaretOffset;
+        var start = text.LastIndexOf("<<<<<<<", Math.Min(caret, Math.Max(0, text.Length - 1)), StringComparison.Ordinal);
+        if (start < 0)
+        {
+            StatusMessage?.Invoke(this, "No merge conflict found above cursor.");
+            return;
+        }
+
+        var startEnd = text.IndexOf('\n', start);
+        var sep = startEnd >= 0 ? text.IndexOf("\n=======", startEnd, StringComparison.Ordinal) : -1;
+        var sepEnd = sep >= 0 ? text.IndexOf('\n', sep + 1) : -1;
+        var end = sepEnd >= 0 ? text.IndexOf("\n>>>>>>>", sepEnd, StringComparison.Ordinal) : -1;
+        if (startEnd < 0 || sep < 0 || sepEnd < 0 || end < 0)
+        {
+            return;
+        }
+
+        var endLine = text.IndexOf('\n', end + 1);
+        var blockEnd = endLine >= 0 ? endLine + 1 : text.Length;
+        var currentText = text[(startEnd + 1)..(sep + 1)];
+        var incomingText = text[(sepEnd + 1)..(end + 1)];
+        var replacement = mode switch
+        {
+            1 => incomingText,
+            2 => currentText + incomingText,
+            _ => currentText
+        };
+
+        _activeDocument.Replace(start, blockEnd - start, replacement);
+        RebuildTabs();
+        StatusMessage?.Invoke(this, "Resolved merge conflict.");
+    }
+
+    private int _lastBlameLineRequested = -1;
+    private async Task RefreshInlineBlameAsync(TextDocument? doc, int lineNumber)
+    {
+        if (doc is null || string.IsNullOrWhiteSpace(doc.FilePath) || _languageProviders is null || lineNumber == _lastBlameLineRequested)
+        {
+            return;
+        }
+
+        _lastBlameLineRequested = lineNumber;
+        var blameProvider = _languageProviders.Providers
+            .Select(p => p.GitBlameProvider)
+            .FirstOrDefault(p => p is not null);
+        if (blameProvider is null)
+        {
+            return;
+        }
+
+        var info = await blameProvider.GetBlameForLineAsync(doc.FilePath, lineNumber, CancellationToken.None);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_activeDocument == doc)
+            {
+                var ghost = info is null ? null : $"{info.Author} • {info.CommitHash} • {info.Summary}";
+                Editor.SetCurrentLineBlame(lineNumber, ghost);
+            }
+        });
+    }
+
+    public async Task<int> ApplyFileEditsListPublicAsync(IReadOnlyList<FileTextEdits> edits, string title) =>
+        await ApplyFileEditsListAsync(edits, title);
+
+    private async Task<int> ApplyFileEditsListAsync(
+        IReadOnlyList<FileTextEdits> fileEdits,
+        string previewTitle,
+        string? renamedFromPath = null,
+        string? renamedToPath = null,
+        string? createdFilePath = null)
+    {
+        if (fileEdits.Count == 0)
+        {
+            return 0;
+        }
+
+        var effectiveEdits = fileEdits;
+        if (fileEdits.Count >= 2)
+        {
+            var diffs = new List<FileDiffPreviewItem>(fileEdits.Count);
+            foreach (var fe in fileEdits)
+            {
+                var open = _openDocuments.FirstOrDefault(d => string.Equals(d.FilePath, fe.FilePath, StringComparison.OrdinalIgnoreCase));
+                string? before = open?.GetText();
+                if (before is null && File.Exists(fe.FilePath))
+                {
+                    before = await File.ReadAllTextAsync(fe.FilePath);
+                }
+
+                if (before is null)
+                {
+                    continue;
+                }
+
+                var after = before;
+                foreach (var edit in fe.Edits.OrderByDescending(e => e.Start))
+                {
+                    var cs = Math.Clamp(edit.Start, 0, after.Length);
+                    var cl = Math.Clamp(edit.Length, 0, after.Length - cs);
+                    after = after.Remove(cs, cl).Insert(cs, edit.NewText);
+                }
+
+                if (!string.Equals(before, after, StringComparison.Ordinal))
+                {
+                    diffs.Add(new FileDiffPreviewItem(fe.FilePath, before, after));
+                }
+            }
+
+            if (diffs.Count >= 2)
+            {
+                var owner = TopLevel.GetTopLevel(this) as Window;
+                var acceptedContents = await RefactoringDialogs.ShowRefactoringDiffPreviewDialogAsync(owner, previewTitle, diffs);
+                if (acceptedContents is null || acceptedContents.Count == 0)
+                {
+                    return 0;
+                }
+
+                effectiveEdits = acceptedContents.Select(kvp =>
+                {
+                    var orig = diffs.First(d => string.Equals(d.FilePath, kvp.Key, StringComparison.OrdinalIgnoreCase)).BeforeText;
+                    return new FileTextEdits(kvp.Key, [new TextEdit(0, orig.Length, kvp.Value)]);
+                }).ToList();
+            }
+        }
+
+        var undoSnapshots = new List<(string FilePath, string PreviousText)>();
+        var modifiedFiles = 0;
+        foreach (var fileEdit in effectiveEdits)
+        {
+            if (fileEdit.Edits.Count == 0 || string.IsNullOrWhiteSpace(fileEdit.FilePath))
+            {
+                continue;
+            }
+
+            var openDoc = _openDocuments.FirstOrDefault(d =>
+                string.Equals(d.FilePath, fileEdit.FilePath, StringComparison.OrdinalIgnoreCase));
+            if (openDoc is not null)
+            {
+                undoSnapshots.Add((fileEdit.FilePath, openDoc.GetText()));
+                if (openDoc == _activeDocument)
+                {
+                    Editor.ApplyEditsToCurrentDocument(fileEdit.Edits);
+                }
+                else
+                {
+                    foreach (var edit in fileEdit.Edits.OrderByDescending(e => e.Start))
+                    {
+                        var clampedStart = Math.Clamp(edit.Start, 0, openDoc.Length);
+                        var clampedLen = Math.Clamp(edit.Length, 0, openDoc.Length - clampedStart);
+                        openDoc.Replace(clampedStart, clampedLen, edit.NewText);
+                    }
+                }
+
+                modifiedFiles++;
+                continue;
+            }
+
+            if (!File.Exists(fileEdit.FilePath))
+            {
+                continue;
+            }
+
+            var text = await File.ReadAllTextAsync(fileEdit.FilePath);
+            var updated = text;
+            foreach (var edit in fileEdit.Edits.OrderByDescending(e => e.Start))
+            {
+                var clampedStart = Math.Clamp(edit.Start, 0, updated.Length);
+                var clampedLen = Math.Clamp(edit.Length, 0, updated.Length - clampedStart);
+                updated = updated.Remove(clampedStart, clampedLen).Insert(clampedStart, edit.NewText);
+            }
+
+            if (!string.Equals(text, updated, StringComparison.Ordinal))
+            {
+                undoSnapshots.Add((fileEdit.FilePath, text));
+                await File.WriteAllTextAsync(fileEdit.FilePath, updated);
+                modifiedFiles++;
+            }
+        }
+
+        if (undoSnapshots.Count > 0 || !string.IsNullOrWhiteSpace(createdFilePath))
+        {
+            _refactoringUndoStack.Push(new RefactoringUndoTransaction(previewTitle, undoSnapshots, renamedFromPath, renamedToPath, createdFilePath));
+        }
+
+        RebuildTabs();
+        return modifiedFiles;
+    }
+
+    private async void OnMultiFileCodeActionRequested(object? sender, CodeActionItem action)
+    {
+        try
+        {
+            var allEdits = new List<FileTextEdits>();
+            if (action.Edits.Count > 0 && _activeDocument is not null && !string.IsNullOrWhiteSpace(_activeDocument.FilePath))
+            {
+                allEdits.Add(new FileTextEdits(_activeDocument.FilePath, action.Edits));
+            }
+            else if (action.Edits.Count > 0 && _activeDocument is not null)
+            {
+                Editor.ApplyEditsToCurrentDocument(action.Edits);
+            }
+
+            if (action.AdditionalFileEdits is { Count: > 0 })
+            {
+                allEdits.AddRange(action.AdditionalFileEdits);
+            }
+
+            var modifiedFiles = await ApplyFileEditsListAsync(allEdits, action.Title);
+
+            if (!string.IsNullOrWhiteSpace(action.NewFilePath) && action.NewFileContent is not null)
+            {
+                var dir = Path.GetDirectoryName(action.NewFilePath);
+                if (!string.IsNullOrWhiteSpace(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                await File.WriteAllTextAsync(action.NewFilePath, action.NewFileContent);
+                await OpenFileAsync(action.NewFilePath);
+                modifiedFiles++;
+            }
+
+            RebuildTabs();
+            StatusMessage?.Invoke(this, $"Applied '{action.Title}' ({modifiedFiles} file(s) updated).");
+        }
+        catch (Exception ex)
+        {
+            StatusMessage?.Invoke(this, $"Code action failed: {ex.Message}");
+        }
     }
 
     private void PushNavigationHistory()

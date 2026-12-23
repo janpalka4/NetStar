@@ -24,6 +24,47 @@ public sealed class ErrorListPanel : UserControl
         string Message);
 
     private readonly Dictionary<string, List<ErrorListEntry>> _entriesByDocument = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<ErrorListEntry> _solutionEntries = [];
+
+    public void SetSolutionDiagnostics(IReadOnlyList<SolutionDiagnosticItem>? diagnostics)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            _solutionEntries.Clear();
+            if (diagnostics is not null)
+            {
+                foreach (var d in diagnostics)
+                {
+                    _solutionEntries.Add(new ErrorListEntry(
+                        "__solution__",
+                        d.FilePath,
+                        Path.GetFileName(d.FilePath),
+                        d.Line,
+                        d.Column,
+                        d.Severity,
+                        d.Id,
+                        d.Message));
+                }
+            }
+
+            // Merge solution diagnostics under keys not already tracked by an open document.
+            var staleKeys = _entriesByDocument.Keys.Where(k => k.StartsWith("swea:", StringComparison.Ordinal)).ToList();
+            foreach (var k in staleKeys)
+            {
+                _entriesByDocument.Remove(k);
+            }
+
+            foreach (var grp in _solutionEntries.GroupBy(e => e.FilePath ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!string.IsNullOrWhiteSpace(grp.Key) && !_entriesByDocument.ContainsKey(grp.Key))
+                {
+                    _entriesByDocument[$"swea:{grp.Key}"] = grp.ToList();
+                }
+            }
+
+            Refresh();
+        });
+    }
     private readonly StackPanel _rowsPanel = new() { Spacing = 2, Margin = new Thickness(6, 4) };
     private readonly TextBlock _emptyText = new() { FontSize = 12, Margin = new Thickness(12, 10) };
     private readonly ToggleButtonWrapper _errorsToggle;

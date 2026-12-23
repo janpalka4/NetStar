@@ -14,9 +14,16 @@
   <LayoutTransformControl x:Name="UiScaleHost">
     <Border Classes="card" Margin="16" Padding="20">
       <Grid RowDefinitions="*,Auto">
-        <controls:CustomizationPanel x:Name="CustomizationPanelControl"
-                                     Grid.Row="0"
-                                     HorizontalAlignment="Stretch" />
+        <TabControl Grid.Row="0">
+          <TabItem Header="General">
+            <controls:CustomizationPanel x:Name="CustomizationPanelControl"
+                                         HorizontalAlignment="Stretch" />
+          </TabItem>
+          <TabItem Header="Keybindings">
+            <controls:KeybindingsPanel x:Name="KeybindingsPanelControl"
+                                       HorizontalAlignment="Stretch" />
+          </TabItem>
+        </TabControl>
         <Button x:Name="CloseButton"
                 Grid.Row="1"
                 Classes="primary"

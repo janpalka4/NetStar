@@ -71,6 +71,28 @@
     <Setter Property="Opacity" Value="0.55" />
   </Style>
 
+  <Style Selector="Button.destructive">
+    <Setter Property="Background" Value="{DynamicResource Theme.Destructive}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.DestructiveForeground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Destructive}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.destructive:pointerover /template/ ContentPresenter">
+    <Setter Property="Opacity" Value="0.9" />
+  </Style>
+  <Style Selector="Button.destructive:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Theme.Secondary}" />
+    <Setter Property="Foreground" Value="{DynamicResource Theme.MutedForeground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Theme.Border}" />
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+
   <Style Selector="Button.ghost">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground}" />

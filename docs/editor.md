@@ -79,3 +79,17 @@ When multiple documents are open, any document can be moved into its own dock zo
 - **Navigate Back (`Ctrl+-`)**:
   - `EditorHostControl` maintains a cursor navigation history stack pushed before Go to Definition, Show Implementations, Show Usages, and navigation bar jumps.
   - Pressing `Ctrl+-` (handles `Key.OemMinus`, numpad `Key.Subtract`, and CZ QWERTZ `Ctrl+Shift+Key.OemQuestion`) returns to the previous file, line, and column.
+
+---
+
+## 6. Clipboard, File Deletion, Templates, and Scoped Code Actions
+
+- **Clipboard (`Ctrl+C`, `Ctrl+X`, `Ctrl+V` and context menu)**: `CodeEditorControl` marks keyboard events as handled synchronously before calling the asynchronous Avalonia clipboard API, ignores `AltGr` (`Ctrl+Alt`) combinations, and maintains an in-process fallback buffer so copy/paste between editors works reliably even when the platform clipboard rejects or delays an operation.
+- **Closing tabs on deletion**: `SolutionExplorerControl` raises `PathDeleted` when a file or folder is deleted, and `MainWindow` also handles `WorkspaceFileChangeKind.Deleted` events from `WorkspaceFileWatcher`. Matching open tabs in `EditorHostControl` and docked document panels are closed automatically.
+- **Saving all open documents (`Ctrl+S`) and unsaved changes prompt on close**: Pressing `Ctrl+S` saves all dirty open documents across `EditorHostControl` and docked document panels. When closing `MainWindow` with unsaved documents, `ExplorerDialogs.ShowUnsavedChangesAsync` prompts the user to **Save** / **Save All**, **Don't Save**, or **Cancel**.
+- **File templates (`IFileTemplateProvider`)**: Plugins can implement `IFileTemplateProvider` on `ILanguageProvider` to supply default content for newly created files. `CSharpFileTemplateProvider` generates a file-scoped `namespace` matching the nearest `.csproj` `<RootNamespace>` (or project name) and relative folder path, plus a matching `public class` (or `public interface` for `I*` names).
+- **Namespace diagnostics (`NS0001`)**: `CSharpDiagnosticProvider` reports a warning when a `.cs` file in a project is missing a namespace declaration or uses a namespace that does not match its project and folder structure.
+- **Scoped Quick Fixes (`Alt+Enter`)**: `CodeActionItem` supports `CodeActionScope` (`Single`, `File`, `Project`, `Solution`) and optional `AdditionalFileEdits`.
+  - The Alt+Enter popup displays scope badges (`In File`, `In Project`, `In Solution`) and `EditorHostControl` applies multi-file edits to both open `TextDocument` instances and closed files on disk.
+  - `CSharpCodeActionProvider` offers `In File`, `In Project`, and `In Solution` fixes for missing/mismatched namespaces (`NS0001`) and missing unambiguous `using` directives.
+  - When the caret is on a class/struct header or base list with unimplemented interface members, `CSharpCodeActionProvider` also offers **`Implement interface '<Name>'`**, generating stubs for missing methods, properties, indexers, and events that throw `NotImplementedException`.

@@ -61,6 +61,9 @@ public sealed class CodeEditorControl : Control
     private double _verticalOffset;
     private double _horizontalOffset;
 
+    private static string? _internalClipboardText;
+    private static string? _systemClipboardSnapshot;
+    private static bool _preferInternalClipboard;
     private readonly DispatcherTimer _caretBlinkTimer;
     private bool _caretVisible = true;
 
@@ -82,21 +85,33 @@ public sealed class CodeEditorControl : Control
             return _codeLensLines.Contains(0) ? CodeLensHeight : 0;
         }
 
-        if (_codeLensLines.Count == 0)
+        if (_codeLensLines.Count == 0 && _foldedStartLines.Count == 0)
         {
             return lineIndex * _lineHeight;
         }
 
-        var lensCount = 0;
-        foreach (var lensLine in _codeLensLines)
+        var y = 0.0;
+        for (var i = 0; i < lineIndex; i++)
         {
-            if (lensLine <= lineIndex)
+            if (IsLineHiddenByFold(i))
             {
-                lensCount++;
+                continue;
             }
+
+            if (_codeLensLines.Contains(i))
+            {
+                y += CodeLensHeight;
+            }
+
+            y += _lineHeight;
         }
 
-        return lineIndex * _lineHeight + lensCount * CodeLensHeight;
+        if (_codeLensLines.Contains(lineIndex) && !IsLineHiddenByFold(lineIndex))
+        {
+            y += CodeLensHeight;
+        }
+
+        return y;
     }
 
     private int GetLineIndexFromDocumentY(double docY)
@@ -111,7 +126,7 @@ public sealed class CodeEditorControl : Control
             return 0;
         }
 
-        if (_codeLensLines.Count == 0)
+        if (_codeLensLines.Count == 0 && _foldedStartLines.Count == 0)
         {
             return Math.Clamp((int)Math.Floor(docY / _lineHeight), 0, _document.LineCount - 1);
         }
@@ -120,6 +135,11 @@ public sealed class CodeEditorControl : Control
         var count = _document.LineCount;
         for (var line = 0; line < count; line++)
         {
+            if (IsLineHiddenByFold(line))
+            {
+                continue;
+            }
+
             if (_codeLensLines.Contains(line))
             {
                 y += CodeLensHeight;
@@ -154,7 +174,77 @@ public sealed class CodeEditorControl : Control
     private double _hScrollDragStartOffset;
     private Rect _hScrollTrackRect;
     private Rect _hScrollThumbRect;
+    public Func<TextDocument, int, SnippetExpansion?>? SnippetExpander { get; set; }
+    private Rect _lightbulbHitRect;
+    private readonly Dictionary<int, LineChangeKind> _gitLineChanges = [];
+    private List<(int Start, int Length)> _activeTabStops = [];
+    private int _activeTabStopIndex = -1;
+    private readonly MultiCursorState _multiCursor = new();
+    private readonly Dictionary<int, FoldingRegion> _foldRegionsByLine = [];
+    private readonly HashSet<int> _foldedStartLines = [];
+    private readonly List<(Rect Bounds, int StartLine)> _foldHitTargets = [];
+    private readonly List<(Rect Bounds, string TestName)> _testHitTargets = [];
+    private int _blameLine = -1;
+    private string? _blameGhostText;
     private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+
+    public event EventHandler? ExpandSelectionRequested;
+    public event EventHandler? ShrinkSelectionRequested;
+    public event EventHandler<string>? TestRunRequested;
+
+    public void SetCurrentLineBlame(int line, string? ghostText)
+    {
+        _blameLine = line;
+        _blameGhostText = ghostText;
+        InvalidateVisual();
+    }
+
+    public void RefreshFoldingRegions()
+    {
+        _foldRegionsByLine.Clear();
+        if (_document is null)
+        {
+            return;
+        }
+
+        foreach (var region in CodeFoldingService.ComputeRegions(_document.GetText()))
+        {
+            _foldRegionsByLine.TryAdd(region.StartLine, region);
+        }
+    }
+
+    private bool IsLineHiddenByFold(int lineIndex)
+    {
+        if (_foldedStartLines.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var startLine in _foldedStartLines)
+        {
+            if (_foldRegionsByLine.TryGetValue(startLine, out var region) &&
+                lineIndex > region.StartLine && lineIndex <= region.EndLine)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public void SetGitLineChanges(IReadOnlyList<LineChangeMarker>? markers)
+    {
+        _gitLineChanges.Clear();
+        if (markers is not null)
+        {
+            foreach (var m in markers)
+            {
+                _gitLineChanges[m.Line - 1] = m.Kind;
+            }
+        }
+
+        InvalidateVisual();
+    }
     private static readonly Cursor IbeamCursor = new(StandardCursorType.Ibeam);
 
     private IBrush? _backgroundBrush;
@@ -489,6 +579,7 @@ public sealed class CodeEditorControl : Control
     public event EventHandler? NavigateBackRequested;
     public event EventHandler<(TextDocument Document, int Position)>? SignatureHelpRequested;
     public event EventHandler<(TextDocument Document, int Position)>? CodeActionsRequested;
+    public event EventHandler<CodeActionItem>? MultiFileCodeActionRequested;
 
     public CodeEditorControl()
     {
@@ -733,6 +824,27 @@ public sealed class CodeEditorControl : Control
         InvalidateVisual();
     }
 
+    public (int Start, int End) GetSelectionBoundsOrCaret()
+    {
+        if (TryGetSelectionRange(out var start, out var end))
+        {
+            return (start, end);
+        }
+
+        return (_caretOffset, _caretOffset);
+    }
+
+    public void TriggerCodeActions()
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        HideCompletion();
+        CodeActionsRequested?.Invoke(this, (_document, _caretOffset));
+    }
+
     public void ApplySelectedCodeAction()
     {
         if (_document is null || _codeActions.Count == 0)
@@ -744,9 +856,25 @@ public sealed class CodeEditorControl : Control
         var action = _codeActions[index];
         HideCodeActions();
 
+        if (action.AdditionalFileEdits is { Count: > 0 } || !string.IsNullOrWhiteSpace(action.NewFilePath))
+        {
+            MultiFileCodeActionRequested?.Invoke(this, action);
+            return;
+        }
+
+        ApplyEditsToCurrentDocument(action.Edits);
+    }
+
+    public void ApplyEditsToCurrentDocument(IReadOnlyList<TextEdit> edits)
+    {
+        if (_document is null || edits.Count == 0)
+        {
+            return;
+        }
+
         // Aplikujeme edity od konce dokumentu, aby se neposunuly offsety.
         var caretDelta = 0;
-        foreach (var edit in action.Edits.OrderByDescending(e => e.Start))
+        foreach (var edit in edits.OrderByDescending(e => e.Start))
         {
             var clampedStart = Math.Clamp(edit.Start, 0, _document.Length);
             var clampedLen = Math.Clamp(edit.Length, 0, _document.Length - clampedStart);
@@ -1451,9 +1579,17 @@ public sealed class CodeEditorControl : Control
             ? Math.Max(10, (int)Math.Floor(Math.Max(0, width - textOriginX - 16) / _charWidth))
             : int.MaxValue;
 
+        _foldHitTargets.Clear();
+        _testHitTargets.Clear();
+        RefreshFoldingRegions();
+
         var currentVisualY = GetLineTopY(firstLine) - _verticalOffset;
         for (var lineIndex = firstLine; lineIndex <= lastLine; lineIndex++)
         {
+            if (IsLineHiddenByFold(lineIndex))
+            {
+                continue;
+            }
             if (_wordWrap && lineIndex > firstLine && _codeLensLines.Contains(lineIndex))
             {
                 currentVisualY += CodeLensHeight;
@@ -1679,6 +1815,124 @@ public sealed class CodeEditorControl : Control
                     DrawDiagnosticsForLine(context, lineText, lineStartOffset, lineEndOffset, textOriginX - _horizontalOffset, y + _lineHeight - 2);
                 }
 
+                // Code folding chevron (`▾` / `▸`) in gutter.
+                if (_foldRegionsByLine.TryGetValue(lineIndex, out var foldRegion))
+                {
+                    var isFolded = _foldedStartLines.Contains(lineIndex);
+                    var chevronRect = new Rect(gutterWidth - 14, y + 1, 10, Math.Max(14, _lineHeight - 2));
+                    _foldHitTargets.Add((chevronRect, lineIndex));
+                    var chevronFt = new FormattedText(
+                        isFolded ? "▸" : "▾",
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        _typeface,
+                        Math.Max(9, _fontSize - 3),
+                        _gutterForegroundBrush!);
+                    context.DrawText(chevronFt, new Point(chevronRect.X, chevronRect.Y + (chevronRect.Height - chevronFt.Height) / 2));
+
+                    if (isFolded)
+                    {
+                        var endX = textOriginX + MeasurePrefixWidth(lineText, lineText.Length) - _horizontalOffset + 6;
+                        var pillFt = new FormattedText(
+                            foldRegion.Placeholder,
+                            CultureInfo.InvariantCulture,
+                            FlowDirection.LeftToRight,
+                            _typeface,
+                            Math.Max(9, _fontSize - 2),
+                            _gutterForegroundBrush!);
+                        context.DrawText(pillFt, new Point(endX, y + (_lineHeight - pillFt.Height) / 2));
+                    }
+                }
+
+                // Test runner gutter `▶` icon on `[Fact]` / `[Theory]` lines.
+                var trimmedLine = lineText.TrimStart();
+                if (trimmedLine.StartsWith("[Fact", StringComparison.Ordinal) ||
+                    trimmedLine.StartsWith("[Theory", StringComparison.Ordinal))
+                {
+                    var nextIdx = lineIndex + 1;
+                    while (nextIdx < _document.LineCount && _document.GetLine(nextIdx).TrimStart().StartsWith('['))
+                    {
+                        nextIdx++;
+                    }
+
+                    var methodLine = nextIdx < _document.LineCount ? _document.GetLine(nextIdx) : string.Empty;
+                    var testMatch = System.Text.RegularExpressions.Regex.Match(methodLine, @"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(");
+                    if (testMatch.Success)
+                    {
+                        var playRect = new Rect(2, y + 1, 13, Math.Max(13, _lineHeight - 2));
+                        _testHitTargets.Add((playRect, testMatch.Groups[1].Value));
+                        var playFt = new FormattedText(
+                            "▶",
+                            CultureInfo.InvariantCulture,
+                            FlowDirection.LeftToRight,
+                            _typeface,
+                            Math.Max(8, _fontSize - 4),
+                            ResolveTokenBrush(HighlightClassifications.String));
+                        context.DrawText(playFt, new Point(playRect.X + 2, playRect.Y + (playRect.Height - playFt.Height) / 2));
+                    }
+                }
+
+                // Word-under-caret occurrence highlight & matching brace highlight.
+                var caretWord = GetWordAtCaret();
+                if (!string.IsNullOrEmpty(caretWord) && caretWord.Length >= 2)
+                {
+                    var searchFrom = 0;
+                    while ((searchFrom = lineText.IndexOf(caretWord, searchFrom, StringComparison.Ordinal)) >= 0)
+                    {
+                        var beforeOk = searchFrom == 0 || !IsWordChar(lineText[searchFrom - 1]);
+                        var afterIdx = searchFrom + caretWord.Length;
+                        var afterOk = afterIdx >= lineText.Length || !IsWordChar(lineText[afterIdx]);
+                        if (beforeOk && afterOk)
+                        {
+                            var wx = textOriginX + MeasurePrefixWidth(lineText, searchFrom) - _horizontalOffset;
+                            var ww = MeasurePrefixWidth(lineText, afterIdx) - MeasurePrefixWidth(lineText, searchFrom);
+                            context.DrawRectangle(new SolidColorBrush((_accentBrush as ISolidColorBrush)?.Color ?? Colors.Gray, 0.32), null, new Rect(wx, y + 1, ww, Math.Max(2, _lineHeight - 2)), 2, 2);
+                        }
+
+                        searchFrom = afterIdx;
+                    }
+                }
+
+                // Inline Git blame ghost text at end of caret line.
+                if (lineIndex == caretLine && _blameLine == lineIndex + 1 && !string.IsNullOrWhiteSpace(_blameGhostText))
+                {
+                    var blameX = textOriginX + MeasurePrefixWidth(lineText, lineText.Length) - _horizontalOffset + 24;
+                    var blameFt = new FormattedText(
+                        _blameGhostText,
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        _typeface,
+                        Math.Max(9, _fontSize - 2),
+                        new SolidColorBrush((_gutterForegroundBrush as ISolidColorBrush)?.Color ?? Colors.Gray, 0.65));
+                    context.DrawText(blameFt, new Point(blameX, y + (_lineHeight - blameFt.Height) / 2));
+                }
+
+                // Git gutter diff bar (added / modified / deleted).
+                if (_gitLineChanges.TryGetValue(lineIndex, out var gitKind))
+                {
+                    var barBrush = gitKind switch
+                    {
+                        LineChangeKind.Added => ResolveTokenBrush(HighlightClassifications.String),
+                        LineChangeKind.Deleted => _errorBrush!,
+                        _ => _infoBrush!
+                    };
+                    var barY = gitKind == LineChangeKind.Deleted ? y + _lineHeight - 2 : y + 1;
+                    var barH = gitKind == LineChangeKind.Deleted ? 2 : Math.Max(2, _lineHeight - 2);
+                    context.FillRectangle(barBrush, new Rect(gutterWidth - 4, barY, 3, barH));
+                }
+
+                // Vector lightbulb icon in gutter on the caret line when diagnostics exist.
+                if (lineIndex == caretLine && _diagnostics.Any(d => d.Start >= lineStartOffset && d.Start <= lineEndOffset))
+                {
+                    var bulbRect = new Rect(1, y + 1, 15, Math.Max(15, _lineHeight - 2));
+                    _lightbulbHitRect = bulbRect;
+                    var cx = bulbRect.X + bulbRect.Width / 2;
+                    var cy = bulbRect.Y + bulbRect.Height / 2 - 1;
+                    context.DrawEllipse(null, new Pen(_warningBrush!, 1.3), new Point(cx, cy), 4.2, 4.2);
+                    context.DrawLine(new Pen(_warningBrush!, 1.3), new Point(cx - 2.2, cy + 5.2), new Point(cx + 2.2, cy + 5.2));
+                    context.DrawLine(new Pen(_warningBrush!, 1.3), new Point(cx - 1.5, cy + 7.0), new Point(cx + 1.5, cy + 7.0));
+                }
+
                 // Blikající kurzor.
                 if (IsFocused && _caretVisible && lineIndex == caretLine)
                 {
@@ -1714,6 +1968,40 @@ public sealed class CodeEditorControl : Control
                 _signatureHelp,
                 textOriginX + MeasureColumnX(caretLineText, caretLineStart, caretCol) - _horizontalOffset,
                 GetLineTopY(caretLine) - _verticalOffset);
+        }
+
+        // Sticky Scroll header: pin nearest enclosing namespace/class line when scrolled past it.
+        if (firstLine > 2 && _document.LineCount > 0)
+        {
+            if (FindStickyHeaderLine(firstLine) is { } stickyLine)
+            {
+                var stickyRect = new Rect(gutterWidth + 1, 0, Math.Max(0, width - gutterWidth - 1), _lineHeight);
+                context.FillRectangle(_lineHighlightBrush!, stickyRect);
+                context.DrawLine(new Pen(_borderBrush!, 1), new Point(gutterWidth + 1, _lineHeight), new Point(width, _lineHeight));
+                var stickyFt = new FormattedText(
+                    _document.GetLine(stickyLine).TrimEnd(),
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    _typeface,
+                    _fontSize,
+                    _gutterForegroundBrush!);
+                context.DrawText(stickyFt, new Point(textOriginX - _horizontalOffset, (_lineHeight - stickyFt.Height) / 2));
+            }
+        }
+
+        // Draw secondary multi-cursor carets.
+        if (IsFocused && _caretVisible && _multiCursor.HasExtraCarets)
+        {
+            foreach (var extra in _multiCursor.ExtraCarets)
+            {
+                var (exLine, exCol) = _document.GetPosition(Math.Clamp(extra, 0, _document.Length));
+                var exY = GetLineTopY(exLine) - _verticalOffset;
+                var exX = textOriginX + MeasureColumnX(_document.GetLine(exLine), _document.GetLineStartOffset(exLine), exCol) - _horizontalOffset;
+                if (exX >= gutterWidth && exY + _lineHeight >= 0 && exY <= Bounds.Height)
+                {
+                    context.FillRectangle(_cursorBrush!, new Rect(exX, exY + 1, 1.5, Math.Max(2, _lineHeight - 2)));
+                }
+            }
         }
 
         if (_codeActions.Count > 0)
@@ -1856,6 +2144,60 @@ public sealed class CodeEditorControl : Control
         return 4 + pillWidth + 1;
     }
 
+    private string? GetWordAtCaret()
+    {
+        if (_document is null || _document.Length == 0)
+        {
+            return null;
+        }
+
+        var pos = Math.Clamp(_caretOffset, 0, _document.Length - 1);
+        var (lineIdx, col) = _document.GetPosition(pos);
+        var line = _document.GetLine(lineIdx);
+        if (col >= line.Length && col > 0)
+        {
+            col--;
+        }
+
+        if (col >= line.Length || !IsWordChar(line[col]))
+        {
+            return null;
+        }
+
+        var start = col;
+        while (start > 0 && IsWordChar(line[start - 1])) start--;
+        var end = col;
+        while (end < line.Length && IsWordChar(line[end])) end++;
+        return end > start ? line[start..end] : null;
+    }
+
+    private int? FindStickyHeaderLine(int firstVisibleLine)
+    {
+        if (_document is null)
+        {
+            return null;
+        }
+
+        for (var i = Math.Min(firstVisibleLine - 1, _document.LineCount - 1); i >= 0; i--)
+        {
+            var trimmed = _document.GetLine(i).TrimStart();
+            if (trimmed.StartsWith("public class ", StringComparison.Ordinal) ||
+                trimmed.StartsWith("internal class ", StringComparison.Ordinal) ||
+                trimmed.StartsWith("sealed class ", StringComparison.Ordinal) ||
+                trimmed.StartsWith("private class ", StringComparison.Ordinal) ||
+                trimmed.StartsWith("public record ", StringComparison.Ordinal) ||
+                trimmed.StartsWith("public interface ", StringComparison.Ordinal) ||
+                trimmed.StartsWith("public struct ", StringComparison.Ordinal) ||
+                trimmed.StartsWith("class ", StringComparison.Ordinal) ||
+                trimmed.StartsWith("namespace ", StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return null;
+    }
+
     private void DrawDiagnosticsForLine(DrawingContext context, string lineText, int lineStartOffset, int lineEndOffset, double originX, double baselineY)
     {
         foreach (var diag in _diagnostics)
@@ -1877,6 +2219,18 @@ public sealed class CodeEditorControl : Control
                 DiagnosticSeverity.Warning => _warningBrush!,
                 _ => _infoBrush!
             };
+
+            if (diag.IsFaded)
+            {
+                if (_backgroundBrush is ISolidColorBrush bgSolid)
+                {
+                    var fadeOverlay = new SolidColorBrush(bgSolid.Color, 0.52);
+                    var topY = baselineY - _lineHeight + 2;
+                    context.FillRectangle(fadeOverlay, new Rect(x1, topY, x2 - x1, _lineHeight));
+                }
+
+                continue;
+            }
 
             if (diag.Severity == DiagnosticSeverity.Info)
             {
@@ -2146,24 +2500,49 @@ public sealed class CodeEditorControl : Control
         var fontSize = Math.Max(10, _fontSize - 1);
 
         var formattedItems = new List<FormattedText>(count);
+        var scopeLabels = new List<FormattedText?>(count);
+        var scopeFontSize = Math.Max(9, fontSize - 1);
         var maxTextWidth = 180.0;
         for (var i = 0; i < count; i++)
         {
+            var action = _codeActions[i];
             var ft = new FormattedText(
-                _codeActions[i].Title,
+                action.Title,
                 CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight,
                 _typeface,
                 fontSize,
                 _popoverForegroundBrush!);
             formattedItems.Add(ft);
-            if (ft.Width > maxTextWidth)
+
+            FormattedText? scopeFt = null;
+            var scopeTag = action.Scope switch
             {
-                maxTextWidth = ft.Width;
+                CodeActionScope.File => "In File",
+                CodeActionScope.Project => "In Project",
+                CodeActionScope.Solution => "In Solution",
+                _ => null
+            };
+            if (scopeTag is not null)
+            {
+                scopeFt = new FormattedText(
+                    scopeTag,
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    _typeface,
+                    scopeFontSize,
+                    _gutterForegroundBrush ?? _popoverForegroundBrush!);
+            }
+
+            scopeLabels.Add(scopeFt);
+            var rowWidth = ft.Width + (scopeFt is not null ? scopeFt.Width + 24 : 0);
+            if (rowWidth > maxTextWidth)
+            {
+                maxTextWidth = rowWidth;
             }
         }
 
-        var popupWidth = Math.Clamp(maxTextWidth + 46, 260, Math.Max(260, Bounds.Width - 16));
+        var popupWidth = Math.Clamp(maxTextWidth + 48, 260, Math.Max(260, Bounds.Width - 16));
         var popupHeight = count * itemHeight + 8;
 
         var x = Math.Clamp(anchorX, 4, Math.Max(4, Bounds.Width - popupWidth - 4));
@@ -2185,10 +2564,18 @@ public sealed class CodeEditorControl : Control
                 context.DrawRectangle(_accentBrush!, null, new Rect(x + 4, iy, popupWidth - 8, itemHeight), 4, 4);
             }
 
-            var isUsingAction = action.Title.StartsWith("using ", StringComparison.Ordinal) ||
-                                action.Title.StartsWith("@using ", StringComparison.Ordinal);
+            var glyph = action.Category switch
+            {
+                CodeActionCategory.Generate => "✦",
+                CodeActionCategory.Refactoring => "⇄",
+                _ => action.Title.StartsWith("using ", StringComparison.Ordinal) ||
+                     action.Title.StartsWith("@using ", StringComparison.Ordinal) ||
+                     action.Title.StartsWith("Add missing usings", StringComparison.Ordinal)
+                    ? "+"
+                    : "›"
+            };
             var badgeText = new FormattedText(
-                isUsingAction ? "+" : "›",
+                glyph,
                 CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight,
                 badgeTypeface,
@@ -2198,6 +2585,11 @@ public sealed class CodeEditorControl : Control
 
             var ft = formattedItems[i];
             context.DrawText(ft, new Point(x + 28, iy + (itemHeight - ft.Height) / 2));
+
+            if (scopeLabels[i] is { } scopeFt)
+            {
+                context.DrawText(scopeFt, new Point(x + popupWidth - scopeFt.Width - 12, iy + (itemHeight - scopeFt.Height) / 2));
+            }
         }
     }
 
@@ -2374,6 +2766,42 @@ public sealed class CodeEditorControl : Control
             return;
         }
 
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            foreach (var (bounds, testName) in _testHitTargets)
+            {
+                if (bounds.Contains(point))
+                {
+                    TestRunRequested?.Invoke(this, testName);
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            foreach (var (bounds, startLine) in _foldHitTargets)
+            {
+                if (bounds.Contains(point))
+                {
+                    if (!_foldedStartLines.Remove(startLine))
+                    {
+                        _foldedStartLines.Add(startLine);
+                    }
+
+                    InvalidateVisual();
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
+
+        if (_lightbulbHitRect.Width > 0 && _lightbulbHitRect.Contains(point) &&
+            e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            TriggerCodeActions();
+            e.Handled = true;
+            return;
+        }
+
         if (point.X <= BreakpointColumnWidth && _debugService is not null && !string.IsNullOrWhiteSpace(_document.FilePath))
         {
             var clickedLine = GetLineIndexFromDocumentY(point.Y + _verticalOffset) + 1;
@@ -2384,6 +2812,21 @@ public sealed class CodeEditorControl : Control
         }
 
         var offset = HitTestOffset(point);
+
+        // Right-click opens the context menu: preserve existing selection and do not start drag-selection.
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+        {
+            if (!TryGetSelectionRange(out var selStart, out var selEnd) || offset < selStart || offset > selEnd)
+            {
+                _caretOffset = offset;
+                _selectionAnchor = -1;
+                ResetCaretBlink();
+                EmitCaretPosition();
+                InvalidateVisual();
+            }
+
+            return;
+        }
 
         if (e.ClickCount >= 2)
         {
@@ -2402,6 +2845,18 @@ public sealed class CodeEditorControl : Control
             EmitCaretPosition();
             InvalidateVisual();
             DefinitionRequested?.Invoke(this, (_document, offset));
+            e.Handled = true;
+            return;
+        }
+
+        // Alt+Click adds a secondary cursor for multi-cursor editing.
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed &&
+            e.KeyModifiers.HasFlag(KeyModifiers.Alt) &&
+            !e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            _multiCursor.AddCaret(offset);
+            ResetCaretBlink();
+            InvalidateVisual();
             e.Handled = true;
             return;
         }
@@ -2892,7 +3347,16 @@ public sealed class CodeEditorControl : Control
                 ImplementationsRequested?.Invoke(this, (_document, _caretOffset));
                 e.Handled = true;
                 break;
+            case Key.W when ctrl && shift && !alt:
+                ShrinkSelectionRequested?.Invoke(this, EventArgs.Empty);
+                e.Handled = true;
+                break;
+            case Key.W when ctrl && !alt:
+                ExpandSelectionRequested?.Invoke(this, EventArgs.Empty);
+                e.Handled = true;
+                break;
             case Key.Enter when alt:
+            case Key.OemPeriod when ctrl && !alt:
                 HideCompletion();
                 CodeActionsRequested?.Invoke(this, (_document, _caretOffset));
                 e.Handled = true;
@@ -2908,6 +3372,20 @@ public sealed class CodeEditorControl : Control
             case Key.OemQuestion when ctrl:
             case Key.Divide when ctrl:
                 ToggleLineComment();
+                e.Handled = true;
+                break;
+            case Key.D when ctrl && alt:
+                if (TryGetSelectionRange(out var occStart, out var occEnd))
+                {
+                    var needle = _document.GetText(occStart, occEnd - occStart);
+                    var next = _multiCursor.FindNextOccurrence(_document.GetText(), needle, occEnd);
+                    if (next is { } n)
+                    {
+                        _multiCursor.AddCaret(n + needle.Length);
+                        InvalidateVisual();
+                    }
+                }
+
                 e.Handled = true;
                 break;
             case Key.D when ctrl:
@@ -3103,6 +3581,44 @@ public sealed class CodeEditorControl : Control
                 {
                     IndentSelection(unindent: shift);
                 }
+                else if (!shift && _activeTabStops.Count > 0 && _activeTabStopIndex + 1 < _activeTabStops.Count)
+                {
+                    _activeTabStopIndex++;
+                    var stop = _activeTabStops[_activeTabStopIndex];
+                    SelectRange(Math.Clamp(stop.Start, 0, _document.Length), Math.Clamp(stop.Length, 0, _document.Length - Math.Clamp(stop.Start, 0, _document.Length)));
+                    if (_activeTabStopIndex == _activeTabStops.Count - 1)
+                    {
+                        _activeTabStops.Clear();
+                        _activeTabStopIndex = -1;
+                    }
+                }
+                else if (!shift && !TryGetSelectionRange(out _, out _) && SnippetExpander is not null &&
+                         SnippetExpander(_document, _caretOffset) is { } snippet)
+                {
+                    var start = Math.Clamp(snippet.ReplaceStart, 0, _document.Length);
+                    var len = Math.Clamp(snippet.ReplaceLength, 0, _document.Length - start);
+                    _document.Replace(start, len, snippet.NewText);
+                    _activeTabStops.Clear();
+                    _activeTabStopIndex = -1;
+                    if (snippet.TabStops is { Count: > 0 })
+                    {
+                        _activeTabStops.AddRange(snippet.TabStops.Select(ts => (start + ts.OffsetInReplacement, ts.Length)));
+                        _activeTabStopIndex = 0;
+                        var first = _activeTabStops[0];
+                        SelectRange(Math.Clamp(first.Start, 0, _document.Length), Math.Clamp(first.Length, 0, _document.Length - Math.Clamp(first.Start, 0, _document.Length)));
+                    }
+                    else
+                    {
+                        _caretOffset = Math.Clamp(start + snippet.CaretOffsetInReplacement, 0, _document.Length);
+                        _selectionAnchor = -1;
+                    }
+
+                    ResetCaretBlink();
+                    EnsureCaretVisible();
+                    EmitCaretPosition();
+                    DocumentModified?.Invoke(this, _document);
+                    InvalidateVisual();
+                }
                 else
                 {
                     InsertTextAtCaret(_insertSpaces ? new string(' ', SpacesPerTab) : "\t");
@@ -3135,6 +3651,13 @@ public sealed class CodeEditorControl : Control
                 e.Handled = true;
                 break;
             case Key.Escape:
+                if (_multiCursor.HasExtraCarets)
+                {
+                    _multiCursor.Clear();
+                    InvalidateVisual();
+                    e.Handled = true;
+                }
+
                 if (_codeActions.Count > 0)
                 {
                     HideCodeActions();
@@ -3193,18 +3716,17 @@ public sealed class CodeEditorControl : Control
                 SaveRequested?.Invoke(this, _document);
                 e.Handled = true;
                 break;
-            case Key.C when ctrl:
-                await CopySelectionAsync();
+            case Key.C when ctrl && !alt:
                 e.Handled = true;
-                break;
-            case Key.X when ctrl:
                 await CopySelectionAsync();
-                DeleteSelection();
-                e.Handled = true;
                 break;
-            case Key.V when ctrl:
+            case Key.X when ctrl && !alt:
+                e.Handled = true;
+                await CutSelectionAsync();
+                break;
+            case Key.V when ctrl && !alt:
+                e.Handled = true;
                 await PasteAsync();
-                e.Handled = true;
                 break;
         }
     }
@@ -3213,6 +3735,18 @@ public sealed class CodeEditorControl : Control
     {
         if (_document is null)
         {
+            return;
+        }
+
+        if (_multiCursor.HasExtraCarets)
+        {
+            _caretOffset = _multiCursor.InsertAtAllCarets(_document, _caretOffset, text);
+            _selectionAnchor = -1;
+            DocumentModified?.Invoke(this, _document);
+            ResetCaretBlink();
+            EnsureCaretVisible();
+            EmitCaretPosition();
+            InvalidateVisual();
             return;
         }
 
@@ -3467,6 +4001,18 @@ public sealed class CodeEditorControl : Control
             return;
         }
 
+        if (_multiCursor.HasExtraCarets)
+        {
+            _caretOffset = _multiCursor.BackspaceAtAllCarets(_document, _caretOffset);
+            _selectionAnchor = -1;
+            DocumentModified?.Invoke(this, _document);
+            ResetCaretBlink();
+            EnsureCaretVisible();
+            EmitCaretPosition();
+            InvalidateVisual();
+            return;
+        }
+
         if (DeleteSelection())
         {
             return;
@@ -3519,6 +4065,18 @@ public sealed class CodeEditorControl : Control
             return;
         }
 
+        if (_multiCursor.HasExtraCarets)
+        {
+            _caretOffset = _multiCursor.DeleteAtAllCarets(_document, _caretOffset);
+            _selectionAnchor = -1;
+            DocumentModified?.Invoke(this, _document);
+            ResetCaretBlink();
+            EnsureCaretVisible();
+            EmitCaretPosition();
+            InvalidateVisual();
+            return;
+        }
+
         if (DeleteSelection())
         {
             return;
@@ -3565,6 +4123,12 @@ public sealed class CodeEditorControl : Control
     {
         if (_document is null)
         {
+            return;
+        }
+
+        if (!extendSelection && TryGetSelectionRange(out var selStart, out var selEnd))
+        {
+            MoveCaretTo(delta < 0 ? selStart : selEnd, extendSelection: false);
             return;
         }
 
@@ -3694,32 +4258,100 @@ public sealed class CodeEditorControl : Control
         return true;
     }
 
-    private async Task CopySelectionAsync()
+    public async Task CopySelectionAsync()
     {
         if (_document is null || !TryGetSelectionRange(out var selStart, out var selEnd))
         {
             return;
         }
 
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is not null)
-        {
-            await clipboard.SetTextAsync(_document.GetText(selStart, selEnd - selStart));
-        }
+        var selectedText = _document.GetText(selStart, selEnd - selStart);
+        await WriteToClipboardAsync(selectedText);
     }
 
-    private async Task PasteAsync()
+    public async Task CutSelectionAsync()
     {
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is null)
+        if (_document is null || !TryGetSelectionRange(out var selStart, out var selEnd))
         {
             return;
         }
 
-        var text = await clipboard.GetTextAsync();
-        if (!string.IsNullOrEmpty(text))
+        var selectedText = _document.GetText(selStart, selEnd - selStart);
+        DeleteSelection();
+        await WriteToClipboardAsync(selectedText);
+    }
+
+    private async Task WriteToClipboardAsync(string text)
+    {
+        _internalClipboardText = text;
+        _preferInternalClipboard = false;
+        _systemClipboardSnapshot = null;
+
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null)
         {
-            InsertTextAtCaret(text);
+            _preferInternalClipboard = true;
+            return;
+        }
+
+        try
+        {
+            await clipboard.SetTextAsync(text);
+            var readBack = await TryReadSystemClipboardAsync(clipboard);
+            if (!string.Equals(readBack, text, StringComparison.Ordinal))
+            {
+                _systemClipboardSnapshot = readBack;
+                _preferInternalClipboard = true;
+            }
+        }
+        catch
+        {
+            _preferInternalClipboard = true;
+        }
+    }
+
+    public async Task PasteAsync()
+    {
+        string? sysText = null;
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is not null)
+        {
+            sysText = await TryReadSystemClipboardAsync(clipboard);
+        }
+
+        string? textToInsert;
+        if (_preferInternalClipboard &&
+            string.Equals(sysText, _systemClipboardSnapshot, StringComparison.Ordinal))
+        {
+            textToInsert = _internalClipboardText;
+        }
+        else if (!string.IsNullOrEmpty(sysText))
+        {
+            _preferInternalClipboard = false;
+            textToInsert = sysText;
+        }
+        else
+        {
+            textToInsert = _internalClipboardText;
+        }
+
+        if (!string.IsNullOrEmpty(textToInsert))
+        {
+            InsertTextAtCaret(textToInsert);
+        }
+    }
+
+    private static async Task<string?> TryReadSystemClipboardAsync(global::Avalonia.Input.Platform.IClipboard clipboard)
+    {
+        try
+        {
+            var getTask = clipboard.GetTextAsync();
+            var completed = await Task.WhenAny(getTask, Task.Delay(500));
+            return completed == getTask ? await getTask : null;
+        }
+        catch
+        {
+            return null;
         }
     }
 

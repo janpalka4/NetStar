@@ -51,26 +51,31 @@ public sealed class DocumentCodeActionController : IDisposable
         var token = cts.Token;
         var expectedVersion = req.Document.Version;
         var expectedPosition = req.Position;
+        var (selStart, selEnd) = _editor.GetSelectionBoundsOrCaret();
 
         _ = Task.Run(async () =>
         {
             try
             {
                 var merged = new List<CodeActionItem>();
-                var seenTitles = new HashSet<string>(StringComparer.Ordinal);
+                var seenTitles = new HashSet<(string Title, CodeActionScope Scope)>();
 
                 foreach (var codeActionProvider in codeActionProviders)
                 {
                     token.ThrowIfCancellationRequested();
                     try
                     {
-                        var actions = await codeActionProvider
-                            .GetCodeActionsAsync(req.Document, expectedPosition, token)
-                            .ConfigureAwait(false);
+                        var actions = selEnd > selStart
+                            ? await codeActionProvider
+                                .GetCodeActionsAsync(req.Document, selStart, selEnd, token)
+                                .ConfigureAwait(false)
+                            : await codeActionProvider
+                                .GetCodeActionsAsync(req.Document, expectedPosition, token)
+                                .ConfigureAwait(false);
 
                         foreach (var action in actions)
                         {
-                            if (seenTitles.Add(action.Title))
+                            if (seenTitles.Add((action.Title, action.Scope)))
                             {
                                 merged.Add(action);
                             }

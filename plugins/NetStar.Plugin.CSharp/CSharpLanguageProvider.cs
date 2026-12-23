@@ -21,6 +21,15 @@ public sealed class CSharpLanguageProvider : ILanguageProvider
     public IDefinitionProvider? DefinitionProvider { get; }
     public IImplementationProvider? ImplementationProvider { get; }
     public IReferencesProvider? ReferencesProvider { get; }
+    public IFileTemplateProvider? FileTemplateProvider { get; }
+    public IRenameProvider? RenameProvider { get; }
+    public ICodeCleanupProvider? CodeCleanupProvider { get; }
+    public IChangeSignatureProvider? ChangeSignatureProvider { get; }
+    public ISafeDeleteProvider? SafeDeleteProvider { get; }
+    public ISolutionAnalysisStatusProvider? SolutionAnalysisStatusProvider { get; }
+    public ISnippetProvider? SnippetProvider { get; }
+    public IStructuralSelectionProvider? StructuralSelectionProvider { get; }
+    public INamespaceMoveAdjuster? NamespaceMoveAdjuster { get; } = new CSharpNamespaceMoveAdjuster();
 
     public CSharpLanguageProvider(
         CSharpSyntaxHighlighter syntaxHighlighter,
@@ -34,7 +43,15 @@ public sealed class CSharpLanguageProvider : ILanguageProvider
         CSharpDocumentSymbolProvider? documentSymbolProvider = null,
         CSharpDefinitionProvider? definitionProvider = null,
         CSharpImplementationProvider? implementationProvider = null,
-        CSharpReferencesProvider? referencesProvider = null)
+        CSharpReferencesProvider? referencesProvider = null,
+        IFileTemplateProvider? fileTemplateProvider = null,
+        IRenameProvider? renameProvider = null,
+        ICodeCleanupProvider? codeCleanupProvider = null,
+        IChangeSignatureProvider? changeSignatureProvider = null,
+        ISafeDeleteProvider? safeDeleteProvider = null,
+        ISolutionAnalysisStatusProvider? solutionAnalysisStatusProvider = null,
+        ISnippetProvider? snippetProvider = null,
+        IStructuralSelectionProvider? structuralSelectionProvider = null)
     {
         SyntaxHighlightProvider = syntaxHighlighter ?? throw new ArgumentNullException(nameof(syntaxHighlighter));
         SemanticHighlightProvider = semanticHighlighter ?? throw new ArgumentNullException(nameof(semanticHighlighter));
@@ -48,5 +65,13 @@ public sealed class CSharpLanguageProvider : ILanguageProvider
         DefinitionProvider = definitionProvider;
         ImplementationProvider = implementationProvider;
         ReferencesProvider = referencesProvider;
+        FileTemplateProvider = fileTemplateProvider ?? new CSharpFileTemplateProvider();
+        RenameProvider = renameProvider;
+        CodeCleanupProvider = codeCleanupProvider;
+        ChangeSignatureProvider = changeSignatureProvider;
+        SafeDeleteProvider = safeDeleteProvider;
+        SolutionAnalysisStatusProvider = solutionAnalysisStatusProvider;
+        SnippetProvider = snippetProvider ?? new CSharpSnippetProvider();
+        StructuralSelectionProvider = structuralSelectionProvider;
     }
 }

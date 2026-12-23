@@ -25,7 +25,10 @@ public sealed class CSharpWorkspaceService : IDisposable
     private readonly HashSet<string> _additionalReferencePaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (DocumentId RoslynId, int Version)> _documentsById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DocumentId> _documentsByPath = new(StringComparer.OrdinalIgnoreCase);
+    private long _changeGeneration;
     private bool _disposed;
+
+    public long ChangeGeneration => Interlocked.Read(ref _changeGeneration);
 
     private const string ImplicitUsingsSource = """
         global using System;
@@ -92,6 +95,29 @@ public sealed class CSharpWorkspaceService : IDisposable
                 SourceText.From(ImplicitUsingsSource),
                 VersionStamp.Create())));
         _workspace.TryApplyChanges(_workspace.CurrentSolution.AddDocument(implicitUsingsInfo));
+    }
+
+    public string? SolutionRoot
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _solutionRoot;
+            }
+        }
+    }
+
+    public Solution CurrentSolution
+    {
+        get
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _workspace.CurrentSolution;
+            }
+        }
     }
 
     public Document? GetDocumentByPath(string? filePath)
@@ -165,6 +191,7 @@ public sealed class CSharpWorkspaceService : IDisposable
                     var updated = _workspace.CurrentSolution.WithDocumentText(roslynId, sourceText);
                     if (_workspace.TryApplyChanges(updated))
                     {
+                        Interlocked.Increment(ref _changeGeneration);
                         return _workspace.CurrentSolution.GetDocument(roslynId)!;
                     }
 
@@ -207,6 +234,7 @@ public sealed class CSharpWorkspaceService : IDisposable
 
             var solution = _workspace.CurrentSolution.RemoveDocument(roslynId);
             _workspace.TryApplyChanges(solution);
+            Interlocked.Increment(ref _changeGeneration);
             return true;
         }
     }
@@ -255,6 +283,7 @@ public sealed class CSharpWorkspaceService : IDisposable
             }
 
             _workspace.TryApplyChanges(solution);
+            Interlocked.Increment(ref _changeGeneration);
             return toRemove.Count;
         }
     }
@@ -344,6 +373,7 @@ public sealed class CSharpWorkspaceService : IDisposable
 
             var updated = _workspace.CurrentSolution.WithProjectMetadataReferences(_projectId, allRefs);
             _workspace.TryApplyChanges(updated);
+            Interlocked.Increment(ref _changeGeneration);
         }
     }
 
@@ -720,6 +750,7 @@ public sealed class CSharpWorkspaceService : IDisposable
 
             _documentsById.Clear();
             _documentsByPath.Clear();
+            Interlocked.Increment(ref _changeGeneration);
         }
     }
 
@@ -747,6 +778,7 @@ public sealed class CSharpWorkspaceService : IDisposable
         if (_workspace.TryApplyChanges(updatedSolution))
         {
             _documentsById[documentKey] = (roslynId, version);
+            Interlocked.Increment(ref _changeGeneration);
             return _workspace.CurrentSolution.GetDocument(roslynId)!;
         }
 
@@ -772,6 +804,7 @@ public sealed class CSharpWorkspaceService : IDisposable
 
         var addedSolution = _workspace.CurrentSolution.AddDocument(documentInfo);
         _workspace.TryApplyChanges(addedSolution);
+        Interlocked.Increment(ref _changeGeneration);
 
         if (!string.IsNullOrEmpty(documentKey))
         {
@@ -853,6 +886,7 @@ public sealed class CSharpWorkspaceService : IDisposable
             _disposed = true;
             _documentsById.Clear();
             _documentsByPath.Clear();
+            Interlocked.Increment(ref _changeGeneration);
             _workspace.Dispose();
         }
     }

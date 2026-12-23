@@ -55,6 +55,10 @@ public partial class MainWindow : Window
     private readonly StackTraceExplorerPanel _stackTracePanel = new();
     private readonly CallHierarchyPanel _callHierarchyPanel = new();
     private readonly ErrorListPanel _errorListPanel = new();
+    private readonly TestExplorerPanel _testExplorerPanel = new();
+    private readonly NuGetManagerPanel _nuGetPanel = new();
+    private readonly GitToolPanel _gitPanel = new();
+    private readonly KeybindingService _keybindings = new();
     private readonly SqlExplorerPanel _sqlExplorerPanel = new();
     private readonly SqlResultsGridControl _sqlResultsPanel = new();
     private readonly SqlExecutionPlanControl _sqlPlanPanel = new();
@@ -65,6 +69,10 @@ public partial class MainWindow : Window
     private bool _isSearchDialogOpen;
     private readonly Dictionary<string, TextDocument> _dockedDocuments = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _activeConflictPrompts = new(StringComparer.OrdinalIgnoreCase);
+    private bool _allowCloseWithoutPrompt;
+    private bool _isPromptingUnsavedOnClose;
+    private Key? _pendingChordPrefix;
+    private DateTime _pendingChordExpiresUtc;
     private readonly StackPanel _outputLogPanel = new() { Spacing = 4, Margin = new Thickness(0, 0, 0, 12) };
     private ScrollViewer? _outputScrollViewer;
     private readonly TextBlock _emptyEditorText = new()
@@ -137,6 +145,31 @@ public partial class MainWindow : Window
         }
 
         _scratchesPanel.SetDirectory(GetScratchesDirectory());
+        _testExplorerPanel.SetSolutionRoot(_workspaceContext?.RootPath);
+        _testExplorerPanel.DebugTestRequested += async (_, testName) =>
+        {
+            ShowOutputPanel();
+            AppendOutput($"Debugging test '{testName}'...");
+            if (_debugService is not null)
+            {
+                Environment.SetEnvironmentVariable("VSTEST_HOST_DEBUG", "1");
+                try
+                {
+                    await _testExplorerPanel.RunTestsAsync(testName);
+                }
+                finally
+                {
+                    Environment.SetEnvironmentVariable("VSTEST_HOST_DEBUG", null);
+                }
+            }
+            else
+            {
+                await _testExplorerPanel.RunTestsAsync(testName);
+            }
+        };
+        _nuGetPanel.SetSolutionRoot(_workspaceContext?.RootPath);
+        _gitPanel.SetRootPath(_workspaceContext?.RootPath);
+        _keybindings.LoadOverridesFromFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ns", "keybindings.json"));
         _editorHost.AttachWorkspaceRootProvider(() => _workspaceContext?.RootPath);
         _scratchesPanel.OpenFileRequested += async (_, path) => await _editorHost.OpenFileAsync(path);
         _scratchesPanel.NewScratchNamedRequested += (_, fileName) => CreateScratchFile(fileName);
@@ -186,12 +219,40 @@ public partial class MainWindow : Window
             _taskService.TasksChanged += OnBackgroundTasksChanged;
             UpdateBackgroundTaskIndicator(_taskService.ActiveTasks);
         }
+
+        if (_languageProviders is not null)
+        {
+            foreach (var lp in _languageProviders.Providers)
+            {
+                if (lp.SolutionAnalysisStatusProvider is { } swea)
+                {
+                    swea.HealthChanged += (_, health) => Dispatcher.UIThread.Post(() => UpdateSweaIndicator(health));
+                    UpdateSweaIndicator(swea.CurrentHealth);
+                }
+            }
+        }
+
+        SweaIndicatorDot.PointerPressed += (_, _) =>
+        {
+            var errState = _dockLayout?.GetPanel(DockLayoutService.ErrorListPanelId);
+            if (errState is not null)
+            {
+                if (!errState.IsVisible)
+                {
+                    _dockLayout?.SetPanelVisible(DockLayoutService.ErrorListPanelId, true);
+                }
+
+                DockHost.ActivateTab(errState.Zone, DockLayoutService.ErrorListPanelId);
+            }
+        };
         _uiSettings.UiScaleChanged += OnUiScaleChanged;
         Loc.LanguageChanged += OnLanguageChanged;
         ApplyScale(_uiSettings.UiScale);
         ApplyLocalization();
 
-        _explorerControl.Initialize(explorerService, themeService);
+        _explorerControl.Initialize(explorerService, themeService, languageProviders);
+        _explorerControl.PathDeleted += (_, deletedPath) => CloseDocumentsUnderPath(deletedPath);
+        _explorerControl.FileMoved += async (_, move) => await HandleFileMovedNamespaceSyncAsync(move.OldPath, move.NewPath);
         _terminalControl.Initialize(uiSettings, themeService);
         _explorerControl.FileOpened += async (_, node) =>
         {
@@ -222,6 +283,21 @@ public partial class MainWindow : Window
         var workspaceEmptyState = BuildWorkspacePanel();
         _editorHost.Initialize(themeService, uiSettings, workspaceEmptyState, _languageProviders, _debugService);
         _editorHost.Editor.DiagnosticsChanged += (_, args) => _errorListPanel.UpdateDocumentDiagnostics(args.Document, args.Diagnostics);
+        _editorHost.Editor.TestRunRequested += async (_, testName) =>
+        {
+            var state = _dockLayout?.GetPanel(DockLayoutService.TestExplorerPanelId);
+            if (state is not null)
+            {
+                if (!state.IsVisible)
+                {
+                    _dockLayout?.SetPanelVisible(DockLayoutService.TestExplorerPanelId, true);
+                }
+
+                DockHost.ActivateTab(state.Zone, DockLayoutService.TestExplorerPanelId);
+            }
+
+            await _testExplorerPanel.RunTestsAsync(testName);
+        };
         _editorHost.ActivateDocument(null);
         _editorHost.CaretPositionChanged += (_, pos) =>
         {
@@ -244,7 +320,7 @@ public partial class MainWindow : Window
         };
         _editorHost.DocumentDockRequested += (_, req) => DockDocument(req.Document, req.Zone);
 
-        DockHost.DynamicPanelClosed += (_, panelId) => CloseDockedDocument(panelId);
+        DockHost.DynamicPanelClosed += (_, panelId) => _ = RequestCloseDockedDocumentAsync(panelId);
         DockHost.ReturnDocumentToEditorRequested += (_, panelId) => ReturnDocumentToEditor(panelId);
 
         var outputPanel = BuildOutputPanel();
@@ -269,6 +345,9 @@ public partial class MainWindow : Window
         DockHost.RegisterPanel(DockLayoutService.SqlPlanPanelId, _sqlPlanPanel);
         DockHost.RegisterPanel(DockLayoutService.SqlDiffPanelId, _sqlDiffPanel);
         DockHost.RegisterPanel(DockLayoutService.ScratchesPanelId, _scratchesPanel);
+        DockHost.RegisterPanel(DockLayoutService.TestExplorerPanelId, _testExplorerPanel);
+        DockHost.RegisterPanel(DockLayoutService.NuGetManagerPanelId, _nuGetPanel);
+        DockHost.RegisterPanel(DockLayoutService.GitPanelId, _gitPanel);
         EnsureDebugPanels();
         DockHost.Initialize(dockLayout, uiSettings, this);
 
@@ -711,6 +790,9 @@ public partial class MainWindow : Window
             _workspaceContext?.Close();
             _debugService?.SetWorkspaceRoot(null);
             _databaseService?.SetWorkspaceRoot(null);
+            _nuGetPanel.SetSolutionRoot(null);
+            _testExplorerPanel.SetSolutionRoot(null);
+            _gitPanel.SetRootPath(null);
             if (_launchService is not null)
             {
                 _ = _launchService.RefreshAsync(null);
@@ -722,6 +804,9 @@ public partial class MainWindow : Window
         _debugService?.SetWorkspaceRoot(rootPath);
         _databaseService?.SetWorkspaceRoot(rootPath);
         _scratchesPanel.SetDirectory(GetScratchesDirectory());
+        _nuGetPanel.SetSolutionRoot(rootPath);
+        _testExplorerPanel.SetSolutionRoot(rootPath);
+        _gitPanel.SetRootPath(rootPath);
 
         _cacheService?.SetSolutionRoot(rootPath);
         _workspaceContext?.Open(rootPath);
@@ -909,6 +994,75 @@ public partial class MainWindow : Window
 
     private void OnMainWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (FocusManager?.GetFocusedElement() is CodeEditorControl)
+        {
+            var singleGesture = FormatKeyGesture(e.Key, e.KeyModifiers);
+            if (_pendingChordPrefix is { } prefix)
+            {
+                if (DateTime.UtcNow <= _pendingChordExpiresUtc)
+                {
+                    var chord = $"{FormatKeyGesture(prefix, KeyModifiers.Control)}, {singleGesture}";
+                    _pendingChordPrefix = null;
+                    if (TryDispatchKeybindingCommand(_keybindings.MatchCommand(chord), sender, e))
+                    {
+                        return;
+                    }
+                }
+                else
+                {
+                    _pendingChordPrefix = null;
+                }
+            }
+
+            if (singleGesture is not null)
+            {
+                if (_keybindings.IsChordPrefix(singleGesture))
+                {
+                    _pendingChordPrefix = e.Key;
+                    _pendingChordExpiresUtc = DateTime.UtcNow.AddSeconds(2);
+                    StatusBarText.Text = $"({singleGesture}) was pressed. Waiting for second key of chord...";
+                    e.Handled = true;
+                    return;
+                }
+
+                if (TryDispatchKeybindingCommand(_keybindings.MatchCommand(singleGesture), sender, e))
+                {
+                    return;
+                }
+            }
+        }
+
+        if (e.Key == Key.F2 && e.KeyModifiers == KeyModifiers.None &&
+            FocusManager?.GetFocusedElement() is CodeEditorControl)
+        {
+            e.Handled = true;
+            _ = _editorHost.RequestRenameAsync();
+            return;
+        }
+
+        if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.Alt &&
+            FocusManager?.GetFocusedElement() is CodeEditorControl)
+        {
+            e.Handled = true;
+            _ = _editorHost.RequestSafeDeleteAsync();
+            return;
+        }
+
+        if (e.Key == Key.U && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) &&
+            FocusManager?.GetFocusedElement() is CodeEditorControl)
+        {
+            e.Handled = true;
+            _ = _editorHost.UndoLastRefactoringAsync();
+            return;
+        }
+
+        if (e.Key == Key.S && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
+            _ = SaveAllOpenDocumentsAsync();
+            return;
+        }
+
         if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
         {
             e.Handled = true;
@@ -1036,6 +1190,9 @@ public partial class MainWindow : Window
         _dockLayout.EnsurePanel(DockLayoutService.SqlPlanPanelId, "Execution Plan", DockZone.Bottom, defaultVisible: false);
         _dockLayout.EnsurePanel(DockLayoutService.SqlDiffPanelId, "SQL Diff", DockZone.Bottom, defaultVisible: false);
         _dockLayout.EnsurePanel(DockLayoutService.ScratchesPanelId, "Scratches", DockZone.Left, defaultVisible: true);
+        _dockLayout.EnsurePanel(DockLayoutService.TestExplorerPanelId, "Test Explorer", DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.NuGetManagerPanelId, "NuGet Packages", DockZone.Bottom, defaultVisible: false);
+        _dockLayout.EnsurePanel(DockLayoutService.GitPanelId, "Git", DockZone.Left, defaultVisible: false);
     }
 
     private void OnToggleScratchesClicked(object? sender, RoutedEventArgs e) =>
@@ -1251,14 +1408,24 @@ public partial class MainWindow : Window
         }
 
         var changedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var deletedPaths = new List<string>();
         foreach (var change in e.Changes)
         {
-            if (change.Kind is WorkspaceFileChangeKind.Changed
-                or WorkspaceFileChangeKind.Created
-                or WorkspaceFileChangeKind.Renamed)
+            if (change.Kind == WorkspaceFileChangeKind.Deleted)
+            {
+                deletedPaths.Add(change.FullPath);
+            }
+            else if (change.Kind is WorkspaceFileChangeKind.Changed
+                     or WorkspaceFileChangeKind.Created
+                     or WorkspaceFileChangeKind.Renamed)
             {
                 changedPaths.Add(Path.GetFullPath(change.FullPath));
             }
+        }
+
+        foreach (var deletedPath in deletedPaths)
+        {
+            CloseDocumentsUnderPath(deletedPath);
         }
 
         var openDocs = _editorHost.OpenDocuments
@@ -2003,6 +2170,164 @@ public partial class MainWindow : Window
         AppendOutput(Loc.Format("status.docReturned", document.DisplayName));
     }
 
+    private List<TextDocument> GetAllDirtyDocuments() =>
+        _editorHost.OpenDocuments
+            .Concat(_dockedDocuments.Values)
+            .Distinct()
+            .Where(doc => doc.IsDirty)
+            .ToList();
+
+    private async Task<int> SaveAllOpenDocumentsAsync()
+    {
+        var dirtyNames = GetAllDirtyDocuments()
+            .Where(d => !string.IsNullOrWhiteSpace(d.FilePath))
+            .Select(d => d.DisplayName)
+            .ToList();
+
+        var savedCount = await _editorHost.SaveAllDirtyDocumentsAsync();
+
+        foreach (var doc in _dockedDocuments.Values.Distinct().ToList())
+        {
+            if (doc.IsDirty && !string.IsNullOrWhiteSpace(doc.FilePath))
+            {
+                await doc.SaveAsync();
+                savedCount++;
+            }
+        }
+
+        if (savedCount == 1)
+        {
+            StatusBarText.Text = Loc.Format("status.fileSaved", dirtyNames.FirstOrDefault() ?? _editorHost.ActiveDocument?.DisplayName ?? "document");
+        }
+        else if (savedCount > 1)
+        {
+            StatusBarText.Text = $"Saved {savedCount} documents.";
+        }
+
+        return savedCount;
+    }
+
+    protected override async void OnClosing(WindowClosingEventArgs e)
+    {
+        if (!_allowCloseWithoutPrompt)
+        {
+            var dirtyDocs = GetAllDirtyDocuments();
+            if (dirtyDocs.Count > 0)
+            {
+                e.Cancel = true;
+                if (_isPromptingUnsavedOnClose)
+                {
+                    return;
+                }
+
+                _isPromptingUnsavedOnClose = true;
+                try
+                {
+                    var names = dirtyDocs.Select(d => d.DisplayName).ToList();
+                    var choice = await ExplorerDialogs.ShowUnsavedChangesAsync(this, names);
+                    if (choice == UnsavedChangesChoice.SaveAll)
+                    {
+                        await SaveAllOpenDocumentsAsync();
+                        _allowCloseWithoutPrompt = true;
+                        Close();
+                    }
+                    else if (choice == UnsavedChangesChoice.Discard)
+                    {
+                        _allowCloseWithoutPrompt = true;
+                        Close();
+                    }
+                }
+                finally
+                {
+                    _isPromptingUnsavedOnClose = false;
+                }
+
+                return;
+            }
+        }
+
+        base.OnClosing(e);
+    }
+
+    private void CloseDocumentsUnderPath(string deletedPath)
+    {
+        if (string.IsNullOrWhiteSpace(deletedPath))
+        {
+            return;
+        }
+
+        string normalizedTarget;
+        try
+        {
+            normalizedTarget = Path.GetFullPath(deletedPath)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+        catch
+        {
+            return;
+        }
+
+        var folderPrefix = normalizedTarget + Path.DirectorySeparatorChar;
+        bool Matches(string? filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                return false;
+            }
+
+            try
+            {
+                var normalizedFile = Path.GetFullPath(filePath);
+                return string.Equals(normalizedFile, normalizedTarget, StringComparison.OrdinalIgnoreCase) ||
+                       normalizedFile.StartsWith(folderPrefix, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        foreach (var doc in _editorHost.OpenDocuments.ToList())
+        {
+            if (Matches(doc.FilePath))
+            {
+                _editorHost.CloseDocument(doc);
+            }
+        }
+
+        foreach (var (panelId, doc) in _dockedDocuments.ToList())
+        {
+            if (Matches(doc.FilePath))
+            {
+                CloseDockedDocument(panelId);
+            }
+        }
+    }
+
+    private async Task RequestCloseDockedDocumentAsync(string panelId)
+    {
+        if (!_dockedDocuments.TryGetValue(panelId, out var document))
+        {
+            return;
+        }
+
+        if (document.IsDirty)
+        {
+            var choice = await ExplorerDialogs.ShowUnsavedChangesAsync(this, [document.DisplayName]);
+            if (choice == UnsavedChangesChoice.Cancel)
+            {
+                return;
+            }
+
+            if (choice == UnsavedChangesChoice.SaveAll && !string.IsNullOrWhiteSpace(document.FilePath))
+            {
+                await document.SaveAsync();
+            }
+        }
+
+        CloseDockedDocument(panelId);
+    }
+
     private void CloseDockedDocument(string panelId)
     {
         if (!_dockedDocuments.Remove(panelId, out var document))
@@ -2025,6 +2350,97 @@ public partial class MainWindow : Window
 
     private void OnToggleErrorsClicked(object? sender, RoutedEventArgs e) =>
         TogglePanel(DockLayoutService.ErrorListPanelId);
+
+    private void OnToggleTestExplorerClicked(object? sender, RoutedEventArgs e) =>
+        TogglePanel(DockLayoutService.TestExplorerPanelId);
+
+    private void OnToggleNuGetClicked(object? sender, RoutedEventArgs e) =>
+        TogglePanel(DockLayoutService.NuGetManagerPanelId);
+
+    private void OnToggleGitClicked(object? sender, RoutedEventArgs e) =>
+        TogglePanel(DockLayoutService.GitPanelId);
+
+    private bool TryDispatchKeybindingCommand(string? commandId, object? sender, KeyEventArgs e)
+    {
+        if (string.IsNullOrEmpty(commandId))
+        {
+            return false;
+        }
+
+        switch (commandId)
+        {
+            case "editor.quickActions":
+                _editorHost.Editor.TriggerCodeActions();
+                break;
+            case "refactor.rename":
+                _ = _editorHost.RequestRenameAsync();
+                break;
+            case "refactor.extractMethod":
+                _ = _editorHost.RequestNamedRefactoringAsync("Extract method");
+                break;
+            case "refactor.extractInterface":
+                _ = _editorHost.RequestNamedRefactoringAsync("Extract interface");
+                break;
+            case "refactor.encapsulateField":
+                _ = _editorHost.RequestNamedRefactoringAsync("Encapsulate field");
+                break;
+            case "refactor.removeAndSortUsings":
+                _ = _editorHost.RequestNamedRefactoringAsync("Remove and sort usings");
+                break;
+            case "refactor.changeSignature":
+                _ = _editorHost.RequestChangeSignatureAsync();
+                break;
+            case "refactor.safeDelete":
+                _ = _editorHost.RequestSafeDeleteAsync();
+                break;
+            case "editor.formatDocument":
+                OnFormatDocumentClicked(sender, e);
+                break;
+            case "editor.codeCleanup":
+                _ = _editorHost.RequestCodeCleanupAsync();
+                break;
+            default:
+                return false;
+        }
+
+        e.Handled = true;
+        return true;
+    }
+
+    private static string? FormatKeyGesture(Key key, KeyModifiers mods)
+    {
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt)
+        {
+            return null;
+        }
+
+        var parts = new List<string>(4);
+        if (mods.HasFlag(KeyModifiers.Control)) parts.Add("Ctrl");
+        if (mods.HasFlag(KeyModifiers.Shift)) parts.Add("Shift");
+        if (mods.HasFlag(KeyModifiers.Alt)) parts.Add("Alt");
+        parts.Add(key == Key.OemPeriod ? "." : key.ToString());
+        return string.Join('+', parts);
+    }
+
+    private async Task HandleFileMovedNamespaceSyncAsync(string oldPath, string newPath)
+    {
+        if (_languageProviders is null)
+        {
+            return;
+        }
+
+        var adjuster = _languageProviders.GetForFile(newPath)?.NamespaceMoveAdjuster;
+        if (adjuster is null)
+        {
+            return;
+        }
+
+        var plan = await adjuster.PlanNamespaceAdjustAsync(oldPath, newPath, _workspaceContext?.RootPath, CancellationToken.None);
+        if (plan.Count > 0)
+        {
+            await _editorHost.ApplyFileEditsListPublicAsync(plan, $"Adjust namespaces for moved '{Path.GetFileName(newPath)}'");
+        }
+    }
 
     private void OnToggleTerminalClicked(object? sender, RoutedEventArgs e)
     {
@@ -2142,7 +2558,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var preferences = new PreferencesWindow(_themeService, _uiSettings);
+        var preferences = new PreferencesWindow(_themeService, _uiSettings, _keybindings);
         await preferences.ShowDialog(this);
     }
 
@@ -2205,6 +2621,25 @@ public partial class MainWindow : Window
 
     private void OnLanguageChanged(object? sender, string languageCode) =>
         Dispatcher.UIThread.Post(ApplyLocalization);
+
+    private void UpdateSweaIndicator(SolutionHealthInfo health)
+    {
+        SweaIndicatorDot.IsVisible = true;
+        var resourceKey = health.IsAnalyzing
+            ? "Token.Diagnostic.Warning"
+            : health.ErrorCount > 0
+                ? "Token.Diagnostic.Error"
+                : "Token.Syntax.String";
+        SweaIndicatorDot.Bind(Border.BackgroundProperty, SweaIndicatorDot.GetResourceObservable(resourceKey));
+        var tip = health.IsAnalyzing
+            ? "Solution-wide analysis in progress..."
+            : $"Solution analysis: {health.ErrorCount} error(s), {health.WarningCount} warning(s)";
+        ToolTip.SetTip(SweaIndicatorDot, tip);
+        if (!health.IsAnalyzing)
+        {
+            _errorListPanel.SetSolutionDiagnostics(health.Diagnostics);
+        }
+    }
 
     private void OnUiScaleChanged(object? sender, double scale) =>
         Dispatcher.UIThread.Post(() => ApplyScale(scale));

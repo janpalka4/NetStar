@@ -218,6 +218,37 @@ public sealed class LanguageProviderRegistry
         return result;
     }
 
+    /// <summary>
+    /// Returns the first <see cref="IFileTemplateProvider"/> registered for the given file path.
+    /// </summary>
+    public IFileTemplateProvider? GetFileTemplateProvider(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return null;
+        }
+
+        var primary = GetForFile(filePath);
+        if (primary?.FileTemplateProvider is not null)
+        {
+            return primary.FileTemplateProvider;
+        }
+
+        var ext = Path.GetExtension(filePath);
+        if (!string.IsNullOrEmpty(ext) && _byExtension.TryGetValue(ext, out var byExt))
+        {
+            foreach (var candidate in byExt)
+            {
+                if (candidate.FileTemplateProvider is not null)
+                {
+                    return candidate.FileTemplateProvider;
+                }
+            }
+        }
+
+        return null;
+    }
+
     private static bool IsExplicitlyRejected(ILanguageProvider provider, string path, string? contentSample)
     {
         try

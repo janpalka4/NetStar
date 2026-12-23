@@ -13,11 +13,26 @@ public sealed class TextDocument : IDocument
 {
     private const int MaxUndoEntries = 500;
 
-    private readonly record struct UndoEdit(int Offset, string RemovedText, string InsertedText);
+    private readonly record struct UndoEdit(int Offset, string RemovedText, string InsertedText, int GroupId = 0);
 
     private readonly PieceTable _buffer;
     private readonly Stack<UndoEdit> _undoStack = new();
     private readonly Stack<UndoEdit> _redoStack = new();
+    private int _nextUndoGroupId = 1;
+    private int _activeUndoGroupId;
+
+    public void BeginUndoGroup()
+    {
+        if (_activeUndoGroupId == 0)
+        {
+            _activeUndoGroupId = _nextUndoGroupId++;
+        }
+    }
+
+    public void EndUndoGroup()
+    {
+        _activeUndoGroupId = 0;
+    }
 
     private int _version;
     private int _savedVersion;
@@ -25,6 +40,12 @@ public sealed class TextDocument : IDocument
     public string Id { get; }
     public string FilePath { get; private set; }
     public string DisplayName => string.IsNullOrEmpty(FilePath) ? "Bez názvu" : Path.GetFileName(FilePath);
+
+    public void SetFilePath(string filePath)
+    {
+        FilePath = filePath ?? string.Empty;
+        LanguageId = DetectLanguageId(FilePath, GetText(0, Math.Min(Length, 2048)));
+    }
     public string LanguageId { get; set; }
     public int Version => _version;
     public int Length => _buffer.Length;
@@ -144,11 +165,22 @@ public sealed class TextDocument : IDocument
             return false;
         }
 
-        var edit = _undoStack.Pop();
-        _buffer.Replace(edit.Offset, edit.InsertedText.Length, edit.RemovedText);
-        _redoStack.Push(edit);
-        caretOffset = edit.Offset + edit.RemovedText.Length;
-        BumpVersion(edit.Offset, edit.InsertedText.Length, edit.RemovedText.Length);
+        var first = _undoStack.Pop();
+        var groupId = first.GroupId;
+        _buffer.Replace(first.Offset, first.InsertedText.Length, first.RemovedText);
+        _redoStack.Push(first);
+        caretOffset = first.Offset + first.RemovedText.Length;
+        BumpVersion(first.Offset, first.InsertedText.Length, first.RemovedText.Length);
+
+        while (groupId > 0 && _undoStack.Count > 0 && _undoStack.Peek().GroupId == groupId)
+        {
+            var next = _undoStack.Pop();
+            _buffer.Replace(next.Offset, next.InsertedText.Length, next.RemovedText);
+            _redoStack.Push(next);
+            caretOffset = next.Offset + next.RemovedText.Length;
+            BumpVersion(next.Offset, next.InsertedText.Length, next.RemovedText.Length);
+        }
+
         return true;
     }
 
@@ -160,11 +192,22 @@ public sealed class TextDocument : IDocument
             return false;
         }
 
-        var edit = _redoStack.Pop();
-        _buffer.Replace(edit.Offset, edit.RemovedText.Length, edit.InsertedText);
-        _undoStack.Push(edit);
-        caretOffset = edit.Offset + edit.InsertedText.Length;
-        BumpVersion(edit.Offset, edit.RemovedText.Length, edit.InsertedText.Length);
+        var first = _redoStack.Pop();
+        var groupId = first.GroupId;
+        _buffer.Replace(first.Offset, first.RemovedText.Length, first.InsertedText);
+        _undoStack.Push(first);
+        caretOffset = first.Offset + first.InsertedText.Length;
+        BumpVersion(first.Offset, first.RemovedText.Length, first.InsertedText.Length);
+
+        while (groupId > 0 && _redoStack.Count > 0 && _redoStack.Peek().GroupId == groupId)
+        {
+            var next = _redoStack.Pop();
+            _buffer.Replace(next.Offset, next.RemovedText.Length, next.InsertedText);
+            _undoStack.Push(next);
+            caretOffset = next.Offset + next.InsertedText.Length;
+            BumpVersion(next.Offset, next.RemovedText.Length, next.InsertedText.Length);
+        }
+
         return true;
     }
 
@@ -210,7 +253,7 @@ public sealed class TextDocument : IDocument
             }
         }
 
-        _undoStack.Push(edit);
+        _undoStack.Push(_activeUndoGroupId > 0 ? edit with { GroupId = _activeUndoGroupId } : edit);
     }
 
     private void BumpVersion(int offset, int removedLength, int insertedLength)

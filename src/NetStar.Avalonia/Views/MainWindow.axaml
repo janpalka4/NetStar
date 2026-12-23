@@ -67,6 +67,9 @@
               <MenuItem x:Name="MenuViewExplorer" Header="Solution Explorer" Click="OnToggleExplorerClicked" />
               <MenuItem x:Name="MenuViewOutput" Header="Output" Click="OnToggleOutputClicked" />
               <MenuItem x:Name="MenuViewErrors" Header="Error List" Click="OnToggleErrorsClicked" />
+              <MenuItem x:Name="MenuViewTestExplorer" Header="Test Explorer" Click="OnToggleTestExplorerClicked" />
+              <MenuItem x:Name="MenuViewNuGet" Header="NuGet Packages" Click="OnToggleNuGetClicked" />
+              <MenuItem x:Name="MenuViewGit" Header="Git" Click="OnToggleGitClicked" />
               <MenuItem x:Name="MenuViewTerminal" Header="Terminal" InputGesture="Ctrl+OemTilde" Click="OnToggleTerminalClicked" />
               <MenuItem x:Name="MenuViewProperties" Header="Properties" Click="OnTogglePropertiesClicked" />
               <Separator />
@@ -392,9 +395,19 @@
               BorderBrush="{DynamicResource Theme.Border}"
               BorderThickness="0,1,0,0"
               Padding="12,0">
-        <Grid ColumnDefinitions="*,Auto">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Border x:Name="SweaIndicatorDot"
+                  Grid.Column="0"
+                  Width="8"
+                  Height="8"
+                  CornerRadius="4"
+                  Margin="0,0,8,0"
+                  VerticalAlignment="Center"
+                  IsVisible="False"
+                  Background="{DynamicResource Token.Syntax.String}"
+                  ToolTip.Tip="Solution-wide analysis" />
           <TextBlock x:Name="StatusBarText"
-                     Grid.Column="0"
+                     Grid.Column="1"
                      Classes="muted"
                      Text="Ready"
                      FontSize="11"
@@ -403,7 +416,7 @@
 
           <!-- Background task indicator -->
           <StackPanel x:Name="BackgroundTaskPanel"
-                      Grid.Column="1"
+                      Grid.Column="2"
                       Orientation="Horizontal"
                       Spacing="8"
                       Margin="16,0,0,0"

@@ -13,6 +13,7 @@ namespace NetStar.Plugin.CSharp;
 public sealed class CSharpDiagnosticProvider : IDiagnosticProvider
 {
     private readonly CSharpWorkspaceService _workspaceService;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Version, bool Semantic, long WorkspaceGen, DiagnosticResult Result)> _resultCache = new(StringComparer.Ordinal);
 
     public bool EnableSemanticDiagnostics { get; set; }
 
@@ -29,6 +30,16 @@ public sealed class CSharpDiagnosticProvider : IDiagnosticProvider
         var version = document.Version;
         var textLength = document.GetText().Length;
         var roslynDocument = _workspaceService.SyncDocument(document);
+        var workspaceGen = _workspaceService.ChangeGeneration;
+
+        if (!string.IsNullOrEmpty(document.Id) &&
+            _resultCache.TryGetValue(document.Id, out var cached) &&
+            cached.Version == version &&
+            cached.Semantic == EnableSemanticDiagnostics &&
+            cached.WorkspaceGen == workspaceGen)
+        {
+            return cached.Result;
+        }
 
         var items = new List<DiagnosticItem>();
         var seen = new HashSet<(string Id, int Start, int Length, SdkSeverity Severity)>();
@@ -40,8 +51,17 @@ public sealed class CSharpDiagnosticProvider : IDiagnosticProvider
             if (semanticModel is not null)
             {
                 AddDiagnostics(semanticModel.GetDiagnostics(cancellationToken: cancellationToken), textLength, items, seen);
+                var semRoot = semanticModel.SyntaxTree.GetRoot(cancellationToken);
+                AddNamespaceDiagnostic(semRoot, document.FilePath, textLength, items, seen);
+                CSharpCleanCodeAnalyzer.Analyze(semRoot, semanticModel, document.FilePath, items, seen, textLength, cancellationToken);
                 items.Sort(CompareDiagnostics);
-                return new DiagnosticResult(version, items);
+                var semResult = new DiagnosticResult(version, items);
+                if (!string.IsNullOrEmpty(document.Id))
+                {
+                    _resultCache[document.Id] = (version, EnableSemanticDiagnostics, workspaceGen, semResult);
+                }
+
+                return semResult;
             }
         }
 
@@ -49,10 +69,44 @@ public sealed class CSharpDiagnosticProvider : IDiagnosticProvider
         if (syntaxTree is not null)
         {
             AddDiagnostics(syntaxTree.GetDiagnostics(cancellationToken), textLength, items, seen);
+            if (!isScratch)
+            {
+                var synRoot = syntaxTree.GetRoot(cancellationToken);
+                AddNamespaceDiagnostic(synRoot, document.FilePath, textLength, items, seen);
+                CSharpCleanCodeAnalyzer.Analyze(synRoot, null, document.FilePath, items, seen, textLength, cancellationToken);
+            }
         }
 
         items.Sort(CompareDiagnostics);
-        return new DiagnosticResult(version, items);
+        var synResult = new DiagnosticResult(version, items);
+        if (!string.IsNullOrEmpty(document.Id))
+        {
+            _resultCache[document.Id] = (version, EnableSemanticDiagnostics, workspaceGen, synResult);
+        }
+
+        return synResult;
+    }
+
+    private static void AddNamespaceDiagnostic(
+        SyntaxNode root,
+        string? filePath,
+        int textLength,
+        List<DiagnosticItem> target,
+        HashSet<(string Id, int Start, int Length, SdkSeverity Severity)> seen)
+    {
+        var nsDiag = CSharpNamespaceHelper.GetNamespaceDiagnostic(root, filePath);
+        if (nsDiag is null)
+        {
+            return;
+        }
+
+        var start = Math.Clamp(nsDiag.Start, 0, Math.Max(0, textLength));
+        var length = Math.Clamp(nsDiag.Length, 0, Math.Max(0, textLength - start));
+        var key = (nsDiag.Id, start, length, nsDiag.Severity);
+        if (seen.Add(key))
+        {
+            target.Add(nsDiag with { Start = start, Length = length });
+        }
     }
 
     private static bool IsScratchFile(string? filePath)

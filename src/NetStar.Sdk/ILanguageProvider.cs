@@ -42,6 +42,25 @@ public interface ILanguageProvider
     IDefinitionProvider? DefinitionProvider => null;
     IImplementationProvider? ImplementationProvider => null;
     IReferencesProvider? ReferencesProvider => null;
+    IFileTemplateProvider? FileTemplateProvider => null;
+    IRenameProvider? RenameProvider => null;
+    ICodeCleanupProvider? CodeCleanupProvider => null;
+    IChangeSignatureProvider? ChangeSignatureProvider => null;
+    ISafeDeleteProvider? SafeDeleteProvider => null;
+    ISolutionAnalysisStatusProvider? SolutionAnalysisStatusProvider => null;
+    ISnippetProvider? SnippetProvider => null;
+    IStructuralSelectionProvider? StructuralSelectionProvider => null;
+    IGitDiffProvider? GitDiffProvider => null;
+    IGitBlameProvider? GitBlameProvider => null;
+    INamespaceMoveAdjuster? NamespaceMoveAdjuster => null;
+}
+
+/// <summary>
+/// Provides default initial content when creating a new file of a supported language.
+/// </summary>
+public interface IFileTemplateProvider
+{
+    string? CreateInitialContent(string filePath, string? workspaceRoot = null);
 }
 
 /// <summary>
@@ -86,6 +105,7 @@ public static class HighlightClassifications
     public const string Property = "syntax.property";
     public const string Operator = "syntax.operator";
     public const string Punctuation = "syntax.punctuation";
+    public const string Faded = "syntax.faded";
 
     public const string Rainbow0 = "syntax.rainbow0";
     public const string Rainbow1 = "syntax.rainbow1";
@@ -123,7 +143,13 @@ public interface IDiagnosticProvider
     Task<DiagnosticResult> GetDiagnosticsAsync(IDocument document, CancellationToken cancellationToken);
 }
 
-public sealed record DiagnosticItem(string Id, string Message, int Start, int Length, DiagnosticSeverity Severity);
+public sealed record DiagnosticItem(
+    string Id,
+    string Message,
+    int Start,
+    int Length,
+    DiagnosticSeverity Severity,
+    bool IsFaded = false);
 
 public enum DiagnosticSeverity
 {
@@ -173,14 +199,254 @@ public interface IInlayHintProvider
 
 public readonly record struct TextEdit(int Start, int Length, string NewText);
 
-public sealed record CodeActionItem(string Title, IReadOnlyList<TextEdit> Edits);
+public enum CodeActionScope
+{
+    Single,
+    File,
+    Project,
+    Solution
+}
+
+public enum CodeActionCategory
+{
+    QuickFix,
+    Refactoring,
+    Generate
+}
+
+public sealed record FileTextEdits(string FilePath, IReadOnlyList<TextEdit> Edits);
+
+public sealed record CodeActionItem(
+    string Title,
+    IReadOnlyList<TextEdit> Edits,
+    CodeActionScope Scope = CodeActionScope.Single,
+    IReadOnlyList<FileTextEdits>? AdditionalFileEdits = null,
+    CodeActionCategory Category = CodeActionCategory.QuickFix,
+    string? NewFilePath = null,
+    string? NewFileContent = null);
 
 /// <summary>
-/// Provider pro kontextové rychlé opravy (Alt+Enter), např. automatické doplnění chybějících <c>using</c> direktiv.
+/// Provider pro kontextové rychlé opravy a refaktoringy (Ctrl+. / Alt+Enter).
 /// </summary>
 public interface ICodeActionProvider
 {
     Task<IReadOnlyList<CodeActionItem>> GetCodeActionsAsync(IDocument document, int position, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<CodeActionItem>> GetCodeActionsAsync(
+        IDocument document,
+        int selectionStart,
+        int selectionEnd,
+        CancellationToken cancellationToken)
+        => GetCodeActionsAsync(document, selectionEnd, cancellationToken);
+}
+
+public sealed record RenameTarget(
+    string SymbolName,
+    string Kind,
+    int Start,
+    int Length,
+    bool SupportsFileRename,
+    string? CurrentFilePath = null,
+    int OccurrenceCount = 0,
+    int FileCount = 0);
+
+public sealed record RenameResult(
+    IReadOnlyList<FileTextEdits> FileEdits,
+    string? RenameFromFilePath = null,
+    string? RenameToFilePath = null,
+    string? ErrorMessage = null);
+
+/// <summary>
+/// Resolves and performs cross-file symbol renaming (Visual Studio: Ctrl+R, Ctrl+R / F2).
+/// </summary>
+public interface IRenameProvider
+{
+    Task<RenameTarget?> PrepareRenameAsync(IDocument document, int position, CancellationToken cancellationToken);
+
+    Task<RenameResult> RenameAsync(
+        IDocument document,
+        int position,
+        string newName,
+        bool renameFile,
+        CancellationToken cancellationToken);
+}
+
+public sealed record CodeCleanupProfile(
+    bool RemoveAndSortUsings = true,
+    bool FixNamespaces = true,
+    bool UseFileScopedNamespaces = true,
+    bool UseVar = false,
+    bool FormatDocument = true);
+
+/// <summary>
+/// Runs profile-based code cleanup passes (Visual Studio: Ctrl+K, Ctrl+E).
+/// </summary>
+public interface ICodeCleanupProvider
+{
+    Task<IReadOnlyList<FileTextEdits>> CleanupAsync(
+        IDocument document,
+        CodeActionScope scope,
+        FormattingOptions formattingOptions,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<FileTextEdits>> CleanupAsync(
+        IDocument document,
+        CodeActionScope scope,
+        FormattingOptions formattingOptions,
+        CodeCleanupProfile profile,
+        CancellationToken cancellationToken)
+        => CleanupAsync(document, scope, formattingOptions, cancellationToken);
+}
+
+public sealed record ParameterSignatureInfo(
+    string Name,
+    string Type,
+    int OriginalIndex,
+    string? DefaultValue = null);
+
+public sealed record SignatureInfo(
+    string MethodName,
+    string ReturnType,
+    IReadOnlyList<ParameterSignatureInfo> Parameters,
+    string? ContainingType = null);
+
+public sealed record ChangeSignatureRequest(IReadOnlyList<ParameterSignatureInfo> NewParameters);
+
+/// <summary>
+/// Reorders, renames, removes, or adds parameters on a method/constructor across the workspace
+/// (Visual Studio: Ctrl+R, Ctrl+O / Ctrl+R, Ctrl+V).
+/// </summary>
+public interface IChangeSignatureProvider
+{
+    Task<SignatureInfo?> PrepareChangeSignatureAsync(
+        IDocument document,
+        int position,
+        CancellationToken cancellationToken);
+
+    Task<RenameResult> ApplyChangeSignatureAsync(
+        IDocument document,
+        int position,
+        ChangeSignatureRequest request,
+        CancellationToken cancellationToken);
+}
+
+public sealed record SafeDeleteCheckResult(
+    string SymbolName,
+    string Kind,
+    int Start,
+    int Length,
+    IReadOnlyList<DefinitionLocation> References,
+    bool CanDeleteSafely,
+    IReadOnlyList<TextEdit>? DeleteEdits = null);
+
+/// <summary>
+/// Checks whether a symbol can be safely deleted by finding all references across the workspace (Alt+Delete).
+/// </summary>
+public interface ISafeDeleteProvider
+{
+    Task<SafeDeleteCheckResult?> CheckSafeDeleteAsync(
+        IDocument document,
+        int position,
+        CancellationToken cancellationToken);
+}
+
+public sealed record SolutionDiagnosticItem(
+    string FilePath,
+    int Line,
+    int Column,
+    DiagnosticSeverity Severity,
+    string Id,
+    string Message);
+
+public sealed record SolutionHealthInfo(
+    int ErrorCount,
+    int WarningCount,
+    bool IsAnalyzing,
+    IReadOnlyList<SolutionDiagnosticItem>? Diagnostics = null);
+
+/// <summary>
+/// Reports solution-wide error/warning counts for the status bar SWEA indicator.
+/// </summary>
+public interface ISolutionAnalysisStatusProvider
+{
+    SolutionHealthInfo CurrentHealth { get; }
+    event EventHandler<SolutionHealthInfo>? HealthChanged;
+}
+
+public sealed record SnippetTabStop(int OffsetInReplacement, int Length);
+
+public sealed record SnippetExpansion(
+    int ReplaceStart,
+    int ReplaceLength,
+    string NewText,
+    int CaretOffsetInReplacement,
+    IReadOnlyList<SnippetTabStop>? TabStops = null);
+
+/// <summary>
+/// Expands live templates (e.g. <c>prop</c>, <c>ctor</c>, <c>cw</c>) and postfix templates
+/// (e.g. <c>items.foreach</c>, <c>expr.var</c>, <c>expr.null</c>) when pressing <c>Tab</c>.
+/// </summary>
+public interface ISnippetProvider
+{
+    SnippetExpansion? TryExpand(IDocument document, int caretOffset);
+}
+
+public readonly record struct SelectionRange(int Start, int Length);
+
+/// <summary>
+/// Expands and shrinks selection structurally along AST nodes (Ctrl+W / Ctrl+Shift+W).
+/// </summary>
+public interface IStructuralSelectionProvider
+{
+    Task<IReadOnlyList<SelectionRange>> GetSelectionChainAsync(
+        IDocument document,
+        int selectionStart,
+        int selectionEnd,
+        CancellationToken cancellationToken);
+}
+
+public enum LineChangeKind
+{
+    Added,
+    Modified,
+    Deleted
+}
+
+public sealed record LineChangeMarker(int Line, LineChangeKind Kind);
+
+/// <summary>
+/// Provides per-line VCS diff markers (added/modified/deleted) for rendering in the editor gutter.
+/// </summary>
+public interface IGitDiffProvider
+{
+    Task<IReadOnlyList<LineChangeMarker>> GetLineChangesAsync(
+        string filePath,
+        CancellationToken cancellationToken);
+}
+
+public sealed record GitBlameLineInfo(string CommitHash, string Author, string Summary);
+
+/// <summary>
+/// Provides inline Git blame metadata for a single line.
+/// </summary>
+public interface IGitBlameProvider
+{
+    Task<GitBlameLineInfo?> GetBlameForLineAsync(
+        string filePath,
+        int lineNumber,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Computes namespace and <c>using</c> directive adjustments when a source file is moved to a new directory.
+/// </summary>
+public interface INamespaceMoveAdjuster
+{
+    Task<IReadOnlyList<FileTextEdits>> PlanNamespaceAdjustAsync(
+        string oldFilePath,
+        string newFilePath,
+        string? solutionRoot,
+        CancellationToken cancellationToken);
 }
 
 public enum DocumentSymbolKind

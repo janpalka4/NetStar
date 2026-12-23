@@ -70,6 +70,11 @@ public sealed class CSharpPlugin : IPlugin
         var definitionProvider = new CSharpDefinitionProvider(_workspaceService);
         var implementationProvider = new CSharpImplementationProvider(_workspaceService);
         var referencesProvider = new CSharpReferencesProvider(_workspaceService);
+        var renameProvider = new CSharpRenameProvider(_workspaceService);
+        var cleanupProvider = new CSharpCodeCleanupProvider(_workspaceService);
+        var changeSignatureProvider = new CSharpChangeSignatureProvider(_workspaceService);
+        var safeDeleteProvider = new CSharpSafeDeleteProvider(_workspaceService);
+        var structuralSelectionProvider = new CSharpStructuralSelectionProvider(_workspaceService);
         var provider = new CSharpLanguageProvider(
             syntaxHighlighter,
             semanticHighlighter,
@@ -82,7 +87,13 @@ public sealed class CSharpPlugin : IPlugin
             symbolProvider,
             definitionProvider,
             implementationProvider,
-            referencesProvider);
+            referencesProvider,
+            renameProvider: renameProvider,
+            codeCleanupProvider: cleanupProvider,
+            changeSignatureProvider: changeSignatureProvider,
+            safeDeleteProvider: safeDeleteProvider,
+            solutionAnalysisStatusProvider: _solutionAnalyzer,
+            structuralSelectionProvider: structuralSelectionProvider);
         context.RegisterLanguageProvider(provider);
         context.RegisterLanguageProvider(new RazorLanguageProvider(syntaxHighlighter, completionProvider, _workspaceService, semanticHighlighter, diagnosticProvider, codeActionProvider));
         context.RegisterLaunchProvider(new DotNetLaunchProvider());

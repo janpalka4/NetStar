@@ -204,4 +204,98 @@ public sealed class CSharpCodeActionProviderTests
         var wrapped = chopped.Remove(wrap.Edits[0].Start, wrap.Edits[0].Length).Insert(wrap.Edits[0].Start, wrap.Edits[0].NewText);
         Assert.Contains("Call(1, 2, 3);", wrapped);
     }
+
+    [Fact]
+    public async Task GetCodeActionsAsync_UnimplementedInterface_GeneratesNotImplementedExceptionStubs()
+    {
+        const string code = """
+            public interface IService
+            {
+                void DoWork(int count);
+                string GetName();
+                int Value { get; set; }
+            }
+
+            public class ServiceImpl : IService
+            {
+            }
+            """;
+
+        using var workspace = new CSharpWorkspaceService();
+        var provider = new CSharpCodeActionProvider(workspace);
+        var doc = new TextDocument(code, "ServiceImpl.cs");
+        var pos = code.IndexOf("IService", code.IndexOf("class ServiceImpl", StringComparison.Ordinal), StringComparison.Ordinal) + 2;
+
+        var actions = await provider.GetCodeActionsAsync(doc, pos, CancellationToken.None);
+
+        var action = Assert.Single(actions, a => a.Title == "Implement interface 'IService'");
+        var updated = CSharpNamespaceHelper.ApplyEdits(code, action.Edits);
+
+        Assert.Contains("public void DoWork(int count)", updated);
+        Assert.Contains("public string GetName()", updated);
+        Assert.Contains("public int Value", updated);
+        Assert.Contains("throw new NotImplementedException();", updated);
+        Assert.Contains("get => throw new NotImplementedException();", updated);
+        Assert.Contains("set => throw new NotImplementedException();", updated);
+    }
+
+    [Fact]
+    public async Task GetCodeActionsAsync_PartiallyImplementedInterface_GeneratesOnlyMissingMembers()
+    {
+        const string code = """
+            public interface IRunner
+            {
+                void Start();
+                void Stop();
+            }
+
+            public class MyRunner : IRunner
+            {
+                public void Start()
+                {
+                }
+            }
+            """;
+
+        using var workspace = new CSharpWorkspaceService();
+        var provider = new CSharpCodeActionProvider(workspace);
+        var doc = new TextDocument(code, "MyRunner.cs");
+        var pos = code.IndexOf("MyRunner", StringComparison.Ordinal) + 2;
+
+        var actions = await provider.GetCodeActionsAsync(doc, pos, CancellationToken.None);
+
+        var action = Assert.Single(actions, a => a.Title == "Implement interface 'IRunner'");
+        var updated = CSharpNamespaceHelper.ApplyEdits(code, action.Edits);
+
+        Assert.Contains("public void Stop()", updated);
+        Assert.Contains("throw new NotImplementedException();", updated);
+        // Should not duplicate the already implemented Start method.
+        Assert.Equal(1, updated.Split("public void Start()").Length - 1);
+    }
+
+    [Fact]
+    public async Task GetCodeActionsAsync_SingleLineClassUnimplementedInterface_ExpandsBraces()
+    {
+        const string code = """
+            public interface IGreeter
+            {
+                string Greet(string name);
+            }
+
+            public class Greeter : IGreeter { }
+            """;
+
+        using var workspace = new CSharpWorkspaceService();
+        var provider = new CSharpCodeActionProvider(workspace);
+        var doc = new TextDocument(code, "Greeter.cs");
+        var pos = code.IndexOf("IGreeter", code.IndexOf("class Greeter", StringComparison.Ordinal), StringComparison.Ordinal) + 2;
+
+        var actions = await provider.GetCodeActionsAsync(doc, pos, CancellationToken.None);
+
+        var action = Assert.Single(actions, a => a.Title == "Implement interface 'IGreeter'");
+        var updated = CSharpNamespaceHelper.ApplyEdits(code, action.Edits);
+
+        Assert.Contains("public string Greet(string name)", updated);
+        Assert.Contains("throw new NotImplementedException();", updated);
+    }
 }

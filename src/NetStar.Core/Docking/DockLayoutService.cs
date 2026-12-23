@@ -49,6 +49,9 @@ public sealed class DockLayoutService
     public const string SqlPlanPanelId = "sql.plan";
     public const string SqlDiffPanelId = "sql.diff";
     public const string ScratchesPanelId = "scratches";
+    public const string TestExplorerPanelId = "testExplorer";
+    public const string NuGetManagerPanelId = "nugetManager";
+    public const string GitPanelId = "gitPanel";
     public const string DocumentPanelPrefix = "doc:";
 
     public const double MinSideWidth = 160;

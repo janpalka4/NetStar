@@ -15,6 +15,13 @@ internal enum FileConflictChoice
     SaveCurrentVersion
 }
 
+internal enum UnsavedChangesChoice
+{
+    Cancel,
+    Discard,
+    SaveAll
+}
+
 internal static class ExplorerDialogs
 {
     public static async Task<string?> ShowTextInputAsync(
@@ -334,6 +341,145 @@ internal static class ExplorerDialogs
                 }
             }
         };
+
+        if (owner is not null)
+        {
+            await dialog.ShowDialog(owner);
+        }
+
+        return choice;
+    }
+
+    public static async Task<UnsavedChangesChoice> ShowUnsavedChangesAsync(
+        Window? owner,
+        IReadOnlyList<string> fileNames)
+    {
+        var choice = UnsavedChangesChoice.Cancel;
+        var count = fileNames.Count;
+        var previewList = string.Join("\n", fileNames.Take(8).Select(n => $"• {n}"));
+        if (count > 8)
+        {
+            previewList += $"\n• … (+{count - 8})";
+        }
+
+        var dialog = new Window
+        {
+            Title = "Unsaved Changes",
+            Width = 460,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Application.Current?.FindResource("Theme.Background") as IBrush
+        };
+
+        var cancelBtn = new Button
+        {
+            Classes = { "secondary" },
+            Content = "Cancel",
+            MinWidth = 84,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center
+        };
+        cancelBtn.Click += (_, _) =>
+        {
+            choice = UnsavedChangesChoice.Cancel;
+            dialog.Close();
+        };
+
+        var discardBtn = new Button
+        {
+            Classes = { "destructive" },
+            Content = "Don't Save",
+            MinWidth = 96,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center
+        };
+        discardBtn.Click += (_, _) =>
+        {
+            choice = UnsavedChangesChoice.Discard;
+            dialog.Close();
+        };
+
+        var saveBtn = new Button
+        {
+            Classes = { "primary" },
+            Content = count == 1 ? "Save" : "Save All",
+            MinWidth = 84,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center
+        };
+        saveBtn.Click += (_, _) =>
+        {
+            choice = UnsavedChangesChoice.SaveAll;
+            dialog.Close();
+        };
+
+        dialog.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                choice = UnsavedChangesChoice.Cancel;
+                dialog.Close();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter)
+            {
+                choice = UnsavedChangesChoice.SaveAll;
+                dialog.Close();
+                e.Handled = true;
+            }
+        };
+
+        var message = count == 1
+            ? "You have unsaved changes. Do you want to save before closing?"
+            : $"You have unsaved changes in {count} open documents. Do you want to save them before closing?";
+
+        var fileListText = new TextBlock
+        {
+            Text = previewList,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap
+        };
+        fileListText.Bind(TextBlock.ForegroundProperty, fileListText.GetResourceObservable("Theme.CardForeground"));
+
+        var fileListCard = new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(12, 10),
+            Child = fileListText
+        };
+        fileListCard.Bind(Border.BackgroundProperty, fileListCard.GetResourceObservable("Theme.Card"));
+        fileListCard.Bind(Border.BorderBrushProperty, fileListCard.GetResourceObservable("Theme.Border"));
+
+        var footer = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Margin = new Thickness(0, 4, 0, 0),
+            Children = { cancelBtn, discardBtn, saveBtn }
+        };
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Spacing = 14,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = message,
+                    FontSize = 13.5,
+                    FontWeight = FontWeight.SemiBold,
+                    TextWrapping = TextWrapping.Wrap
+                },
+                fileListCard,
+                footer
+            }
+        };
+
+        dialog.Opened += (_, _) => saveBtn.Focus();
 
         if (owner is not null)
         {

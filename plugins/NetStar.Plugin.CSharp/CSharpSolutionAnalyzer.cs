@@ -7,7 +7,7 @@ namespace NetStar.Plugin.CSharp;
 /// Spouští asynchronní Roslyn analýzu celého řešení s inkrementálním diskovým cachováním
 /// (<see cref="CSharpAnalysisCache"/>) a hlášením průběhu do stavového řádku přes <see cref="IBackgroundTaskService"/>.
 /// </summary>
-public sealed class CSharpSolutionAnalyzer : IDisposable
+public sealed class CSharpSolutionAnalyzer : IDisposable, ISolutionAnalysisStatusProvider
 {
     public const string TaskId = "netstar.plugin.csharp.analysis";
 
@@ -22,6 +22,15 @@ public sealed class CSharpSolutionAnalyzer : IDisposable
     public bool IsAnalysisCompleted { get; private set; }
     public int LastAnalyzedFileCount { get; private set; }
     public int LastCacheHitCount { get; private set; }
+
+    public SolutionHealthInfo CurrentHealth { get; private set; } = new(0, 0, false);
+    public event EventHandler<SolutionHealthInfo>? HealthChanged;
+
+    private void ReportHealth(int errors, int warnings, bool isAnalyzing, IReadOnlyList<SolutionDiagnosticItem>? diagnostics = null)
+    {
+        CurrentHealth = new SolutionHealthInfo(errors, warnings, isAnalyzing, diagnostics);
+        HealthChanged?.Invoke(this, CurrentHealth);
+    }
 
     public CSharpSolutionAnalyzer(
         CSharpWorkspaceService workspaceService,
@@ -72,6 +81,7 @@ public sealed class CSharpSolutionAnalyzer : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         IsAnalysisCompleted = false;
+        ReportHealth(0, 0, isAnalyzing: true);
         _tasks?.Report(new BackgroundTaskInfo(
             TaskId,
             "Roslyn",
@@ -192,6 +202,52 @@ public sealed class CSharpSolutionAnalyzer : IDisposable
         }
         _semanticHighlighter.NotifyHighlightsInvalidated();
 
+        // Compute solution-wide error/warning count and diagnostics for the status bar SWEA dot & Error List.
+        var errorCount = 0;
+        var warningCount = 0;
+        var solutionDiags = new List<SolutionDiagnosticItem>();
+        try
+        {
+            var project = _workspaceService.CurrentSolution.Projects.FirstOrDefault();
+            if (project is not null)
+            {
+                var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
+                if (compilation is not null)
+                {
+                    foreach (var diag in compilation.GetDiagnostics(cancellationToken))
+                    {
+                        if (diag.Severity is not (Microsoft.CodeAnalysis.DiagnosticSeverity.Error or Microsoft.CodeAnalysis.DiagnosticSeverity.Warning))
+                        {
+                            continue;
+                        }
+
+                        var sdkSev = diag.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error
+                            ? NetStar.Sdk.DiagnosticSeverity.Error
+                            : NetStar.Sdk.DiagnosticSeverity.Warning;
+                        if (sdkSev == NetStar.Sdk.DiagnosticSeverity.Error) errorCount++;
+                        else warningCount++;
+
+                        if (solutionDiags.Count < 300 && diag.Location.IsInSource && diag.Location.SourceTree?.FilePath is { } path)
+                        {
+                            var lineSpan = diag.Location.GetLineSpan();
+                            solutionDiags.Add(new SolutionDiagnosticItem(
+                                path,
+                                lineSpan.StartLinePosition.Line + 1,
+                                lineSpan.StartLinePosition.Character + 1,
+                                sdkSev,
+                                diag.Id,
+                                diag.GetMessage()));
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Keep 0 counts if compilation diagnostics fail.
+        }
+
+        ReportHealth(errorCount, warningCount, isAnalyzing: false, solutionDiags);
         _tasks?.Complete(TaskId, $"Analyzed {analyzedCount}, cached {cacheHitCount}");
     }
 

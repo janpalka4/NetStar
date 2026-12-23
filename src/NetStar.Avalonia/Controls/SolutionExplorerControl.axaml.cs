@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using NetStar.Avalonia.Localization;
+using NetStar.Core.Editor;
 using NetStar.Core.Explorer;
 using NetStar.Sdk;
 
@@ -20,6 +21,7 @@ public partial class SolutionExplorerControl : UserControl
     private readonly ObservableCollection<ExplorerNodeViewModel> _roots = [];
     private ExplorerService? _explorerService;
     private IThemeService? _themeService;
+    private LanguageProviderRegistry? _languageProviders;
     private IExplorerProvider? _activeProvider;
     private string? _rootPath;
     private CancellationTokenSource? _loadCts;
@@ -27,16 +29,99 @@ public partial class SolutionExplorerControl : UserControl
     private (string Path, bool IsCut)? _clipboardEntry;
 
     public event EventHandler<ExplorerNode>? FileOpened;
+    public event EventHandler<string>? PathDeleted;
+    public event EventHandler<(string OldPath, string NewPath)>? FileMoved;
 
     public SolutionExplorerControl()
     {
         InitializeComponent();
         ExplorerTree.ItemsSource = _roots;
         ExplorerTree.AddHandler(PointerPressedEvent, OnTreePointerPressed, RoutingStrategies.Tunnel);
+        ExplorerTree.AddHandler(PointerMovedEvent, OnTreePointerMoved, RoutingStrategies.Tunnel);
         ExplorerTree.AddHandler(KeyDownEvent, OnTreeKeyDown, RoutingStrategies.Tunnel);
+        DragDrop.SetAllowDrop(ExplorerTree, true);
+        ExplorerTree.AddHandler(DragDrop.DragOverEvent, OnTreeDragOver);
+        ExplorerTree.AddHandler(DragDrop.DropEvent, OnTreeDrop);
     }
 
-    public void Initialize(ExplorerService explorerService, IThemeService themeService)
+    private Point _dragStartPoint;
+    private ExplorerNodeViewModel? _dragCandidate;
+    private bool _isDraggingNode;
+
+    private async void OnTreePointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_dragCandidate is null || _isDraggingNode || !e.GetCurrentPoint(ExplorerTree).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        var current = e.GetPosition(ExplorerTree);
+        if (Math.Abs(current.X - _dragStartPoint.X) < 6 && Math.Abs(current.Y - _dragStartPoint.Y) < 6)
+        {
+            return;
+        }
+
+        _isDraggingNode = true;
+        try
+        {
+            var data = new DataObject();
+            data.Set("netstar.explorer.path", _dragCandidate.FullPath);
+            await DragDrop.DoDragDrop(e, data, DragDropEffects.Move);
+        }
+        finally
+        {
+            _isDraggingNode = false;
+            _dragCandidate = null;
+        }
+    }
+
+    private void OnTreeDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = e.Data.Contains("netstar.explorer.path") ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnTreeDrop(object? sender, DragEventArgs e)
+    {
+        if (!e.Data.Contains("netstar.explorer.path") ||
+            e.Data.Get("netstar.explorer.path") is not string sourcePath ||
+            e.Source is not Visual source)
+        {
+            return;
+        }
+
+        var targetItem = source.FindAncestorOfType<TreeViewItem>(includeSelf: true);
+        if (targetItem?.DataContext is not ExplorerNodeViewModel targetVm || targetVm.IsPlaceholder)
+        {
+            return;
+        }
+
+        var targetDir = targetVm.IsDirectory ? targetVm.FullPath : Path.GetDirectoryName(targetVm.FullPath);
+        if (string.IsNullOrWhiteSpace(targetDir) ||
+            string.Equals(Path.GetDirectoryName(sourcePath), targetDir, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        try
+        {
+            var destPath = FileSystemOperations.CopyOrMove(sourcePath, targetDir, move: true);
+            if (File.Exists(destPath))
+            {
+                FileMoved?.Invoke(this, (sourcePath, destPath));
+            }
+
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            await ExplorerDialogs.ShowErrorAsync(GetOwnerWindow(), ex.Message);
+        }
+
+        e.Handled = true;
+    }
+
+    public void Initialize(ExplorerService explorerService, IThemeService themeService, LanguageProviderRegistry? languageProviders = null)
     {
         if (_explorerService is not null)
         {
@@ -52,6 +137,7 @@ public partial class SolutionExplorerControl : UserControl
 
         _explorerService = explorerService;
         _themeService = themeService;
+        _languageProviders = languageProviders;
         _explorerService.ProvidersChanged += OnProvidersChanged;
         _themeService.ThemeChanged += OnThemeChanged;
         Loc.LanguageChanged += OnLanguageChanged;
@@ -384,7 +470,22 @@ public partial class SolutionExplorerControl : UserControl
 
     private void OnTreePointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(ExplorerTree).Properties.IsRightButtonPressed)
+        var props = e.GetCurrentPoint(ExplorerTree).Properties;
+        if (props.IsLeftButtonPressed && e.Source is Visual leftSource)
+        {
+            var leftItem = leftSource.FindAncestorOfType<TreeViewItem>(includeSelf: true);
+            if (leftItem?.DataContext is ExplorerNodeViewModel leftVm && !leftVm.IsPlaceholder && !IsWorkspaceRoot(leftVm))
+            {
+                _dragStartPoint = e.GetPosition(ExplorerTree);
+                _dragCandidate = leftVm;
+            }
+            else
+            {
+                _dragCandidate = null;
+            }
+        }
+
+        if (!props.IsRightButtonPressed)
         {
             return;
         }
@@ -544,6 +645,16 @@ public partial class SolutionExplorerControl : UserControl
                 ? FileSystemOperations.CreateDirectory(parentDir.FullPath, name)
                 : FileSystemOperations.CreateFile(parentDir.FullPath, name);
 
+            if (!isDirectory && _languageProviders is not null)
+            {
+                var templateProvider = _languageProviders.GetFileTemplateProvider(createdPath);
+                var initialContent = templateProvider?.CreateInitialContent(createdPath, _rootPath);
+                if (!string.IsNullOrEmpty(initialContent))
+                {
+                    await File.WriteAllTextAsync(createdPath, initialContent);
+                }
+            }
+
             parentDir.IsExpanded = true;
             await RefreshNodeChildrenAsync(parentDir, _loadCts?.Token ?? CancellationToken.None);
 
@@ -611,6 +722,7 @@ public partial class SolutionExplorerControl : UserControl
         try
         {
             FileSystemOperations.Delete(vm.FullPath);
+            PathDeleted?.Invoke(this, vm.FullPath);
             var parentDir = Path.GetDirectoryName(vm.FullPath);
             if (!string.IsNullOrWhiteSpace(parentDir) && FindNodeByPath(_roots, parentDir) is { } parentNode)
             {
@@ -637,11 +749,16 @@ public partial class SolutionExplorerControl : UserControl
         var owner = GetOwnerWindow();
         try
         {
-            FileSystemOperations.CopyOrMove(clip.Path, targetDir.FullPath, clip.IsCut);
+            var destPath = FileSystemOperations.CopyOrMove(clip.Path, targetDir.FullPath, clip.IsCut);
             if (clip.IsCut)
             {
                 var sourceParent = Path.GetDirectoryName(clip.Path);
                 _clipboardEntry = null;
+                if (File.Exists(destPath))
+                {
+                    FileMoved?.Invoke(this, (clip.Path, destPath));
+                }
+
                 if (!string.IsNullOrWhiteSpace(sourceParent) && FindNodeByPath(_roots, sourceParent) is { } sourceParentNode)
                 {
                     await RefreshNodeChildrenAsync(sourceParentNode, _loadCts?.Token ?? CancellationToken.None);
