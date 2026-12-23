@@ -46,6 +46,8 @@
               <MenuItem x:Name="MenuFileSave" Header="Save" InputGesture="Ctrl+S" Click="OnSaveFileClicked" />
               <MenuItem x:Name="MenuFileSaveAs" Header="Save As..." InputGesture="Ctrl+Shift+S" Click="OnSaveFileAsClicked" />
               <Separator />
+              <MenuItem x:Name="MenuFileForceClearCache" Header="Force Delete and Reload Cache" Click="OnForceClearCacheClicked" />
+              <Separator />
               <MenuItem x:Name="MenuFileExit" Header="Exit" Click="OnExitClicked" />
             </MenuItem>
             <MenuItem x:Name="MenuEdit" Header="Edit">

@@ -176,6 +176,89 @@ public sealed class CSharpWorkspaceService : IDisposable
         }
     }
 
+    public bool RemoveFileByPath(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+
+            var normalized = NormalizePath(filePath);
+            if (!_documentsByPath.Remove(normalized, out var roslynId))
+            {
+                return false;
+            }
+
+            var staleKeys = _documentsById
+                .Where(kvp => kvp.Value.RoslynId == roslynId)
+                .Select(kvp => kvp.Key)
+                .ToList();
+            foreach (var key in staleKeys)
+            {
+                _documentsById.Remove(key);
+            }
+
+            var solution = _workspace.CurrentSolution.RemoveDocument(roslynId);
+            _workspace.TryApplyChanges(solution);
+            return true;
+        }
+    }
+
+    public int RemoveFilesUnderDirectory(string directoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(directoryPath))
+        {
+            return 0;
+        }
+
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return 0;
+            }
+
+            var prefix = NormalizePath(directoryPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                         + Path.DirectorySeparatorChar;
+            var toRemove = _documentsByPath
+                .Where(kvp => kvp.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (toRemove.Count == 0)
+            {
+                return 0;
+            }
+
+            var removedIds = new HashSet<DocumentId>();
+            var solution = _workspace.CurrentSolution;
+            foreach (var (path, roslynId) in toRemove)
+            {
+                _documentsByPath.Remove(path);
+                removedIds.Add(roslynId);
+                solution = solution.RemoveDocument(roslynId);
+            }
+
+            var staleKeys = _documentsById
+                .Where(kvp => removedIds.Contains(kvp.Value.RoslynId))
+                .Select(kvp => kvp.Key)
+                .ToList();
+            foreach (var key in staleKeys)
+            {
+                _documentsById.Remove(key);
+            }
+
+            _workspace.TryApplyChanges(solution);
+            return toRemove.Count;
+        }
+    }
+
     public void CloseDocument(string documentId)
     {
         if (string.IsNullOrEmpty(documentId))

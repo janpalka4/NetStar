@@ -48,7 +48,10 @@ public partial class EditorHostControl : UserControl
     public CodeEditorControl EditorControl => Editor;
     public MinimapControl MinimapControl => Minimap;
     public TextDocument? ActiveDocument => _activeDocument;
+    public IReadOnlyList<TextDocument> OpenDocuments => _openDocuments;
     public bool ShowTabBar { get; set; } = true;
+
+    public void RefreshOpenDocumentTabs() => RebuildTabs();
 
     public event EventHandler<TextDocument?>? ActiveDocumentChanged;
     public event EventHandler<(int Line, int Column)>? CaretPositionChanged;

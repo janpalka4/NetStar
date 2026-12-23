@@ -173,6 +173,30 @@ public sealed class TextDocument : IDocument
         _savedVersion = _version;
     }
 
+    public void ReloadContent(string newText)
+    {
+        var text = newText ?? string.Empty;
+        var oldLength = _buffer.Length;
+        _buffer.Replace(0, oldLength, text);
+        _undoStack.Clear();
+        _redoStack.Clear();
+        _version++;
+        _savedVersion = _version;
+        LanguageId = DetectLanguageId(FilePath, text.Length > 2048 ? text[..2048] : text);
+        ContentChanged?.Invoke(this, new TextDocumentChangedEventArgs(_version, 0, oldLength, text.Length));
+    }
+
+    public async Task ReloadFromFileAsync(CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(FilePath) || !File.Exists(FilePath))
+        {
+            return;
+        }
+
+        var content = await File.ReadAllTextAsync(FilePath, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+        ReloadContent(content);
+    }
+
     private void PushUndo(UndoEdit edit)
     {
         if (_undoStack.Count >= MaxUndoEntries)

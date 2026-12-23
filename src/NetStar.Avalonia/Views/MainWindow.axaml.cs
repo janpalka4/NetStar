@@ -64,6 +64,7 @@ public partial class MainWindow : Window
     private readonly WorkspaceSearchService _searchService = new();
     private bool _isSearchDialogOpen;
     private readonly Dictionary<string, TextDocument> _dockedDocuments = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _activeConflictPrompts = new(StringComparer.OrdinalIgnoreCase);
     private readonly StackPanel _outputLogPanel = new() { Spacing = 4, Margin = new Thickness(0, 0, 0, 12) };
     private ScrollViewer? _outputScrollViewer;
     private readonly TextBlock _emptyEditorText = new()
@@ -165,6 +166,11 @@ public partial class MainWindow : Window
         _callHierarchyPanel.NavigateRequested += OnNavigateRequested;
         _errorListPanel.NavigateRequested += OnNavigateRequested;
         _terminalControl.FileLinkClicked += OnNavigateRequested;
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.FilesChanged += OnWorkspaceFilesChanged;
+        }
 
         if (_launchService is not null)
         {
@@ -1212,6 +1218,134 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnForceClearCacheClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_cacheService is null)
+        {
+            return;
+        }
+
+        StatusBarText.Text = Loc.Get("status.cacheClearedAndReloading");
+        AppendOutput(Loc.Get("status.cacheClearedAndReloading"));
+
+        try
+        {
+            await _cacheService.ClearAllAndNotifyAsync();
+        }
+        catch (Exception ex)
+        {
+            var message = $"Failed to clear cache: {ex.Message}";
+            StatusBarText.Text = message;
+            AppendOutput(message, isError: true);
+        }
+    }
+
+    private void OnWorkspaceFilesChanged(object? sender, WorkspaceFilesChangedEventArgs e) =>
+        Dispatcher.UIThread.Post(() => _ = HandleExternalFileChangesAsync(e));
+
+    private async Task HandleExternalFileChangesAsync(WorkspaceFilesChangedEventArgs e)
+    {
+        if (e.Changes.Count == 0 && !e.RequiresFullRescan)
+        {
+            return;
+        }
+
+        var changedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var change in e.Changes)
+        {
+            if (change.Kind is WorkspaceFileChangeKind.Changed
+                or WorkspaceFileChangeKind.Created
+                or WorkspaceFileChangeKind.Renamed)
+            {
+                changedPaths.Add(Path.GetFullPath(change.FullPath));
+            }
+        }
+
+        var openDocs = _editorHost.OpenDocuments
+            .Concat(_dockedDocuments.Values)
+            .Distinct()
+            .ToList();
+
+        foreach (var doc in openDocs)
+        {
+            if (string.IsNullOrWhiteSpace(doc.FilePath))
+            {
+                continue;
+            }
+
+            string normalizedPath;
+            try
+            {
+                normalizedPath = Path.GetFullPath(doc.FilePath);
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (!e.RequiresFullRescan && !changedPaths.Contains(normalizedPath))
+            {
+                continue;
+            }
+
+            if (!File.Exists(normalizedPath))
+            {
+                continue;
+            }
+
+            string diskText;
+            try
+            {
+                diskText = await File.ReadAllTextAsync(normalizedPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            // Skip when content already matches (e.g. saved by this IDE or touched without edits).
+            if (string.Equals(diskText, doc.GetText(), StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!doc.IsDirty)
+            {
+                doc.ReloadContent(diskText);
+                _editorHost.RefreshOpenDocumentTabs();
+                StatusBarText.Text = Loc.Format("status.fileReloadedFromDisk", doc.DisplayName);
+                continue;
+            }
+
+            if (!_activeConflictPrompts.Add(normalizedPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                var choice = await ExplorerDialogs.ShowFileConflictAsync(this, doc.DisplayName);
+                if (choice == FileConflictChoice.ReloadFromDisk)
+                {
+                    doc.ReloadContent(diskText);
+                    _editorHost.RefreshOpenDocumentTabs();
+                    StatusBarText.Text = Loc.Format("status.fileReloadedFromDisk", doc.DisplayName);
+                }
+                else if (choice == FileConflictChoice.SaveCurrentVersion)
+                {
+                    await doc.SaveAsync();
+                    _editorHost.RefreshOpenDocumentTabs();
+                    _scratchesPanel.Refresh();
+                    StatusBarText.Text = Loc.Format("status.fileSaved", doc.DisplayName);
+                }
+            }
+            finally
+            {
+                _activeConflictPrompts.Remove(normalizedPath);
+            }
+        }
+    }
+
     private async void OnSaveFileClicked(object? sender, RoutedEventArgs e)
     {
         var doc = _editorHost.ActiveDocument;
@@ -2018,6 +2152,7 @@ public partial class MainWindow : Window
         MenuFileNewProject.Header = Loc.Get("menu.file.newProject");
         MenuFileOpenFolder.Header = Loc.Get("menu.file.openFolder");
         MenuFileCloseFolder.Header = Loc.Get("menu.file.closeFolder");
+        MenuFileForceClearCache.Header = Loc.Get("menu.file.forceClearCache");
         MenuFileExit.Header = Loc.Get("menu.file.exit");
 
         MenuEdit.Header = Loc.Get("menu.edit");
@@ -2080,6 +2215,11 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         Loc.LanguageChanged -= OnLanguageChanged;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.FilesChanged -= OnWorkspaceFilesChanged;
+        }
+
         if (_launchService is not null)
         {
             _launchService.ProfilesChanged -= OnLaunchProfilesChanged;

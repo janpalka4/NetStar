@@ -28,6 +28,7 @@ namespace NetStar.Avalonia;
 public partial class App : Application
 {
     private AvaloniaThemeApplier? _themeApplier;
+    private WorkspaceContext? _workspaceContext;
     private IReadOnlyList<LoadedPlugin> _loadedPlugins = [];
 
     public override void Initialize()
@@ -79,6 +80,7 @@ public partial class App : Application
                     plugin.Instance.Shutdown();
                 }
 
+                _workspaceContext?.Dispose();
                 _themeApplier?.Dispose();
             };
 
@@ -104,6 +106,7 @@ public partial class App : Application
         var languageProviders = new LanguageProviderRegistry();
         var taskService = new BackgroundTaskService();
         var workspaceContext = new WorkspaceContext();
+        _workspaceContext = workspaceContext;
         var launchService = new LaunchService();
         var debugService = new DebugService(launchService);
         var callHierarchyProviders = new List<ICallHierarchyProvider>();

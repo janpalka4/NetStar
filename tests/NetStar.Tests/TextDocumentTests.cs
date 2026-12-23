@@ -49,6 +49,46 @@ public sealed class TextDocumentTests : IDisposable
         Assert.Equal("plaintext", loaded.LanguageId);
     }
 
+    [Fact]
+    public void ReloadContent_ReplacesText_ClearsDirtyAndUndoHistory_AndFiresEvent()
+    {
+        var doc = new TextDocument("initial", "sample.cs");
+        doc.Insert(7, " edit");
+        Assert.True(doc.IsDirty);
+        Assert.True(doc.CanUndo);
+
+        TextDocumentChangedEventArgs? lastArgs = null;
+        doc.ContentChanged += (_, args) => lastArgs = args;
+
+        doc.ReloadContent("external content");
+
+        Assert.Equal("external content", doc.GetText());
+        Assert.False(doc.IsDirty);
+        Assert.False(doc.CanUndo);
+        Assert.False(doc.CanRedo);
+        Assert.NotNull(lastArgs);
+        Assert.Equal(0, lastArgs.Offset);
+        Assert.Equal(12, lastArgs.RemovedLength);
+        Assert.Equal("external content".Length, lastArgs.InsertedLength);
+    }
+
+    [Fact]
+    public async Task ReloadFromFileAsync_LoadsLatestDiskContent()
+    {
+        var path = Path.Combine(_tempDir, "reload.cs");
+        await File.WriteAllTextAsync(path, "class Original {}");
+
+        var doc = await TextDocument.LoadFromFileAsync(path);
+        doc.Insert(0, "// local dirty edit\n");
+        Assert.True(doc.IsDirty);
+
+        await File.WriteAllTextAsync(path, "class UpdatedFromDisk {}");
+        await doc.ReloadFromFileAsync();
+
+        Assert.Equal("class UpdatedFromDisk {}", doc.GetText());
+        Assert.False(doc.IsDirty);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))

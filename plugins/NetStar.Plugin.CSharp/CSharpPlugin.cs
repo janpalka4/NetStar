@@ -47,6 +47,7 @@ public sealed class CSharpPlugin : IPlugin
         {
             _workspaceContext.WorkspaceOpened += OnWorkspaceOpened;
             _workspaceContext.WorkspaceClosed += OnWorkspaceClosed;
+            _workspaceContext.FilesChanged += OnWorkspaceFilesChanged;
 
             if (!string.IsNullOrWhiteSpace(_workspaceContext.RootPath))
             {
@@ -101,6 +102,15 @@ public sealed class CSharpPlugin : IPlugin
         _solutionAnalyzer?.Reset();
     }
 
+    private void OnWorkspaceFilesChanged(object? sender, WorkspaceFilesChangedEventArgs e)
+    {
+        var root = _workspaceContext?.RootPath;
+        if (!string.IsNullOrWhiteSpace(root))
+        {
+            _solutionAnalyzer?.HandleFileChanges(root, e);
+        }
+    }
+
     private void OnCacheInvalidated(object? sender, EventArgs e)
     {
         _solutionAnalyzer?.Reset();
@@ -117,6 +127,7 @@ public sealed class CSharpPlugin : IPlugin
         {
             _workspaceContext.WorkspaceOpened -= OnWorkspaceOpened;
             _workspaceContext.WorkspaceClosed -= OnWorkspaceClosed;
+            _workspaceContext.FilesChanged -= OnWorkspaceFilesChanged;
             _workspaceContext = null;
         }
 

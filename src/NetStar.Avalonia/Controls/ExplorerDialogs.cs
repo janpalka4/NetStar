@@ -8,6 +8,13 @@ using NetStar.Core.Explorer;
 
 namespace NetStar.Avalonia.Controls;
 
+internal enum FileConflictChoice
+{
+    Cancel,
+    ReloadFromDisk,
+    SaveCurrentVersion
+}
+
 internal static class ExplorerDialogs
 {
     public static async Task<string?> ShowTextInputAsync(
@@ -275,6 +282,65 @@ internal static class ExplorerDialogs
         {
             await dialog.ShowDialog(owner);
         }
+    }
+
+    public static async Task<FileConflictChoice> ShowFileConflictAsync(Window? owner, string fileName)
+    {
+        var choice = FileConflictChoice.Cancel;
+        var dialog = CreateBaseDialog(Loc.Get("dialog.fileConflict.title"), 480, 210);
+
+        var saveCurrentBtn = new Button
+        {
+            Classes = { "secondary" },
+            Content = Loc.Get("dialog.fileConflict.saveCurrent"),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        saveCurrentBtn.Click += (_, _) =>
+        {
+            choice = FileConflictChoice.SaveCurrentVersion;
+            dialog.Close();
+        };
+
+        var reloadBtn = new Button
+        {
+            Classes = { "primary" },
+            Content = Loc.Get("dialog.fileConflict.reload"),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        reloadBtn.Click += (_, _) =>
+        {
+            choice = FileConflictChoice.ReloadFromDisk;
+            dialog.Close();
+        };
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Spacing = 16,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = Loc.Format("dialog.fileConflict.message", fileName),
+                    FontSize = 13,
+                    TextWrapping = TextWrapping.Wrap
+                },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children = { saveCurrentBtn, reloadBtn }
+                }
+            }
+        };
+
+        if (owner is not null)
+        {
+            await dialog.ShowDialog(owner);
+        }
+
+        return choice;
     }
 
     private static Window CreateBaseDialog(string title, double width, double height) => new()

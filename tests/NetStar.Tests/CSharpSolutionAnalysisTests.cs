@@ -170,6 +170,61 @@ public sealed class CSharpSolutionAnalysisTests : IDisposable
         Assert.Contains(result.Spans, s => s.Classification == HighlightClassifications.Type && Slice(s) == "List");
     }
 
+    [Fact]
+    public async Task Analyzer_ApplyFileChangesAsync_SyncsCreatedChangedRenamedAndDeletedFiles()
+    {
+        File.WriteAllText(Path.Combine(_tempDir, "App.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>");
+        var existingPath = Path.Combine(_tempDir, "Consumer.cs");
+        File.WriteAllText(existingPath, "public class Consumer { public Helper Create() => new Helper(); }");
+
+        using var workspace = new CSharpWorkspaceService();
+        var semantic = new CSharpSemanticHighlightProvider(workspace);
+        var diagnosticProvider = new CSharpDiagnosticProvider(workspace);
+        var invalidatedCount = 0;
+        semantic.HighlightsInvalidated += (_, _) => invalidatedCount++;
+
+        using var analyzer = new CSharpSolutionAnalyzer(workspace, cache: null, tasks: null, semantic, diagnosticProvider);
+        await analyzer.AnalyzeAsync(_tempDir);
+
+        // Before Helper.cs is created, Consumer.cs has a CS0246 missing type error.
+        var consumerDoc = new TextDocument(File.ReadAllText(existingPath), existingPath);
+        var beforeDiags = await diagnosticProvider.GetDiagnosticsAsync(consumerDoc, CancellationToken.None);
+        Assert.Contains(beforeDiags.Diagnostics, d => d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Helper"));
+
+        // External tool creates Helper.cs on disk; ApplyFileChangesAsync loads it into AdhocWorkspace.
+        var helperPath = Path.Combine(_tempDir, "Helper.cs");
+        await File.WriteAllTextAsync(helperPath, "public class Helper { }");
+        invalidatedCount = 0;
+
+        await analyzer.ApplyFileChangesAsync(
+            _tempDir,
+            [new WorkspaceFileChange(WorkspaceFileChangeKind.Created, helperPath)]);
+
+        Assert.NotNull(workspace.GetDocumentByPath(helperPath));
+        Assert.Equal(1, invalidatedCount);
+
+        var afterCreateDiags = await diagnosticProvider.GetDiagnosticsAsync(consumerDoc, CancellationToken.None);
+        Assert.DoesNotContain(afterCreateDiags.Diagnostics, d => d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Helper"));
+
+        // Rename Helper.cs -> HelperRenamed.cs
+        var renamedPath = Path.Combine(_tempDir, "HelperRenamed.cs");
+        File.Move(helperPath, renamedPath);
+        await analyzer.ApplyFileChangesAsync(
+            _tempDir,
+            [new WorkspaceFileChange(WorkspaceFileChangeKind.Renamed, renamedPath, helperPath)]);
+
+        Assert.Null(workspace.GetDocumentByPath(helperPath));
+        Assert.NotNull(workspace.GetDocumentByPath(renamedPath));
+
+        // Delete HelperRenamed.cs
+        File.Delete(renamedPath);
+        await analyzer.ApplyFileChangesAsync(
+            _tempDir,
+            [new WorkspaceFileChange(WorkspaceFileChangeKind.Deleted, renamedPath)]);
+
+        Assert.Null(workspace.GetDocumentByPath(renamedPath));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))

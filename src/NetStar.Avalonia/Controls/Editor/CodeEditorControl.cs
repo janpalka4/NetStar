@@ -3799,6 +3799,19 @@ public sealed class CodeEditorControl : Control
 
     private void OnDocumentContentChanged(object? sender, TextDocumentChangedEventArgs e)
     {
+        if (_document is not null)
+        {
+            var maxOffset = _document.Length;
+            if (_caretOffset > maxOffset)
+            {
+                _caretOffset = maxOffset;
+            }
+            if (_selectionAnchor > maxOffset)
+            {
+                _selectionAnchor = maxOffset;
+            }
+        }
+
         EmitViewportChanged();
         InvalidateVisual();
     }

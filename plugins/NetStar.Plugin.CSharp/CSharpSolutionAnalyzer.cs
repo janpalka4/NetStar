@@ -195,6 +195,201 @@ public sealed class CSharpSolutionAnalyzer : IDisposable
         _tasks?.Complete(TaskId, $"Analyzed {analyzedCount}, cached {cacheHitCount}");
     }
 
+    public void HandleFileChanges(string solutionRoot, WorkspaceFilesChangedEventArgs args)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(solutionRoot) || args is null)
+        {
+            return;
+        }
+
+        if (args.RequiresFullRescan)
+        {
+            StartAnalysis(solutionRoot);
+            return;
+        }
+
+        if (args.Changes.Count == 0)
+        {
+            return;
+        }
+
+        var token = _activeCts?.Token ?? CancellationToken.None;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await ApplyFileChangesAsync(solutionRoot, args.Changes, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Ignore cancelled incremental sync.
+            }
+            catch (Exception ex)
+            {
+                _tasks?.Fail(TaskId, ex.Message);
+            }
+        });
+    }
+
+    public async Task ApplyFileChangesAsync(
+        string solutionRoot,
+        IReadOnlyList<WorkspaceFileChange> changes,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(solutionRoot);
+        ArgumentNullException.ThrowIfNull(changes);
+        if (changes.Count == 0)
+        {
+            return;
+        }
+
+        var requiresFullAnalysis = false;
+        var requiresProjectContextSync = false;
+        var updatedAny = false;
+
+        foreach (var change in changes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (IsProjectConfigFile(change.FullPath) ||
+                (change.OldFullPath is not null && IsProjectConfigFile(change.OldFullPath)))
+            {
+                requiresFullAnalysis = true;
+                break;
+            }
+
+            if (IsStubSourceFile(change.FullPath) ||
+                (change.OldFullPath is not null && IsStubSourceFile(change.OldFullPath)))
+            {
+                requiresProjectContextSync = true;
+            }
+
+            switch (change.Kind)
+            {
+                case WorkspaceFileChangeKind.Deleted:
+                    if (IsCSharpFile(change.FullPath))
+                    {
+                        if (_workspaceService.RemoveFileByPath(change.FullPath))
+                        {
+                            updatedAny = true;
+                        }
+                    }
+                    else if (!Path.HasExtension(change.FullPath))
+                    {
+                        if (_workspaceService.RemoveFilesUnderDirectory(change.FullPath) > 0)
+                        {
+                            updatedAny = true;
+                        }
+                    }
+                    break;
+
+                case WorkspaceFileChangeKind.Renamed:
+                    if (!string.IsNullOrWhiteSpace(change.OldFullPath) && IsCSharpFile(change.OldFullPath))
+                    {
+                        if (_workspaceService.RemoveFileByPath(change.OldFullPath))
+                        {
+                            updatedAny = true;
+                        }
+                    }
+
+                    if (await TrySyncPathOrDirectoryAsync(change.FullPath, cancellationToken).ConfigureAwait(false))
+                    {
+                        updatedAny = true;
+                    }
+                    break;
+
+                case WorkspaceFileChangeKind.Created:
+                case WorkspaceFileChangeKind.Changed:
+                    if (await TrySyncPathOrDirectoryAsync(change.FullPath, cancellationToken).ConfigureAwait(false))
+                    {
+                        updatedAny = true;
+                    }
+                    break;
+            }
+        }
+
+        if (requiresFullAnalysis)
+        {
+            StartAnalysis(solutionRoot);
+            return;
+        }
+
+        if (requiresProjectContextSync)
+        {
+            _workspaceService.SyncProjectContext(solutionRoot);
+            updatedAny = true;
+        }
+
+        if (updatedAny)
+        {
+            _semanticHighlighter.NotifyHighlightsInvalidated();
+        }
+    }
+
+    private async Task<bool> TrySyncPathOrDirectoryAsync(string fullPath, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath))
+        {
+            return false;
+        }
+
+        if (Directory.Exists(fullPath))
+        {
+            var any = false;
+            var csFiles = CSharpAnalysisCache.DiscoverCSharpFiles(fullPath);
+            foreach (var csFile in csFiles)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (await TrySyncSingleCSharpFileAsync(csFile, cancellationToken).ConfigureAwait(false))
+                {
+                    any = true;
+                }
+            }
+
+            return any;
+        }
+
+        if (!IsCSharpFile(fullPath) || !File.Exists(fullPath))
+        {
+            return false;
+        }
+
+        return await TrySyncSingleCSharpFileAsync(fullPath, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> TrySyncSingleCSharpFileAsync(string filePath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var text = await File.ReadAllTextAsync(filePath, cancellationToken).ConfigureAwait(false);
+            _workspaceService.SyncFileFromDisk(filePath, text);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsCSharpFile(string path) =>
+        path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsStubSourceFile(string path) =>
+        path.EndsWith(".razor", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".axaml", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsProjectConfigFile(string path)
+    {
+        var name = Path.GetFileName(path);
+        return name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)
+               || name.Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase)
+               || name.Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase)
+               || name.Equals("project.assets.json", StringComparison.OrdinalIgnoreCase);
+    }
+
     public void CancelActiveAnalysis()
     {
         var cts = Interlocked.Exchange(ref _activeCts, null);

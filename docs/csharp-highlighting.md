@@ -17,7 +17,7 @@ The `NetStar.Plugin.CSharp` plugin provides two-layer syntax highlighting for `.
 - **`IBackgroundTaskService`** (`IPluginContext.Tasks`):
   - Lets plugins report background jobs (`BackgroundTaskInfo` with `Title`, `Detail`, `Completed`, `Total`) to the IDE status bar.
 - **`IWorkspaceContext`** (`IPluginContext.Workspace`):
-  - Notifies plugins when a solution root folder is opened or closed (`RootPath`, `WorkspaceOpened`, `WorkspaceClosed`).
+  - Notifies plugins when a solution root folder is opened or closed (`RootPath`, `WorkspaceOpened`, `WorkspaceClosed`) and when files in the workspace are created, modified, deleted, or renamed externally (`FilesChanged` with `WorkspaceFilesChangedEventArgs`, `WorkspaceFileChange`, and `WorkspaceFileChangeKind`).
 - **`HighlightClassifications`**:
   - `syntax.keyword`, `syntax.type`, `syntax.method`, `syntax.string`, `syntax.number`, `syntax.comment`.
 
@@ -27,7 +27,8 @@ The `NetStar.Plugin.CSharp` plugin provides two-layer syntax highlighting for `.
 
 - **`HighlightSpanMerger`**: normalizes spans and merges Layer 0 with Layer 1 (semantic spans take precedence).
 - **`BackgroundTaskService`**: thread-safe task registry displayed on the right side of the status bar.
-- **`WorkspaceContext`**: tracks the active `RootPath` and raises `WorkspaceOpened` / `WorkspaceClosed`.
+- **`WorkspaceContext`**: tracks the active `RootPath`, manages a `WorkspaceFileWatcher`, and raises `WorkspaceOpened`, `WorkspaceClosed`, and `FilesChanged`.
+- **`WorkspaceFileWatcher`**: debounced recursive `FileSystemWatcher` ignoring `.git`, `.ns`, `.vs`, `.idea`, `bin`, `obj`, and `node_modules`. Coalesces rapid bursts of external writes (e.g., code generation tools or `git` operations) and signals `RequiresFullRescan` on watcher overflow.
 - **`CacheService`**: stores data under `<SolutionRoot>/.ns/cache/{pluginId}/` and supports switching roots via `SetSolutionRoot`.
 - **`ClearCacheCommand`** (`netstar.cache.clearAndReload`): clears `.ns/cache/` and raises `CacheInvalidated`, prompting the C# plugin to reset its `AdhocWorkspace` and re-run analysis.
 
@@ -53,3 +54,17 @@ The `NetStar.Plugin.CSharp` plugin provides two-layer syntax highlighting for `.
 - **`DocumentHighlighter`**: subscribes to `ISemanticHighlightProvider.HighlightsInvalidated` and calls `IDiagnosticProvider` asynchronously (debounced, with `CancellationTokenSource` and `DocumentVersion` checks). Shifts existing diagnostic spans while typing so underlines stay stable.
 - **`CodeEditorControl`**: renders `Error` and `Warning` diagnostics as wavy squiggles (`StreamGeometry`) and `Info` diagnostics as dotted lines using `{DynamicResource Token.Diagnostic.*}` tokens, updates minimap markers, and shows hover tooltips (`Id: Message`) on mouseover.
 - **`DocumentCompletionController`**: triggers `ICompletionProvider` in the background with `CancellationTokenSource` (immediately on `Ctrl+Space` or `.`, debounced while typing). Supports `↑`/`↓` navigation, `Enter`/`Tab` accept, `Esc` dismiss, and displaying item `Detail`.
+
+---
+
+## 5. Live External File Sync, Conflict Handling, and Cache Reset
+
+- **Automatic Roslyn sync**: `CSharpPlugin` subscribes to `IWorkspaceContext.FilesChanged` and forwards changes to `CSharpSolutionAnalyzer.HandleFileChanges`.
+  - Newly created, modified, renamed, or deleted `.cs` files (and newly created directories containing `.cs` files) are incrementally synced into or removed from the Roslyn `AdhocWorkspace`, and `HighlightsInvalidated` is raised so open editors immediately re-evaluate diagnostics and highlighting without needing to open every new file.
+  - Changes to `.razor`, `.xaml`, or `.axaml` files refresh generated component/code-behind stubs via `SyncProjectContext`.
+  - Changes to `.csproj`, `.sln`, `.slnx`, `Directory.Build.props`, `Directory.Packages.props`, or `project.assets.json` (or `RequiresFullRescan`) trigger a full solution re-analysis.
+- **Open document reload & conflict prompt (`MainWindow` / `ExplorerDialogs`)**:
+  - When an open file changes on disk and its content differs from the editor buffer:
+    - Clean documents (`!IsDirty`) are automatically reloaded from disk via `TextDocument.ReloadContent`, clearing stale diagnostics and updating the status bar.
+    - Dirty documents (`IsDirty`) display a conflict dialog (`ExplorerDialogs.ShowFileConflictAsync`) asking the user to either **Reload from Disk** (discarding unsaved changes) or **Save Current Version** (overwriting the file on disk).
+- **Manual safety net**: **File → Force Delete and Reload Cache** executes `CacheService.ClearAllAndNotifyAsync()` (`netstar.cache.clearAndReload`), deleting `.ns/cache/` recursively and resetting/re-running Roslyn analysis from scratch.
