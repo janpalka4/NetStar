@@ -69,7 +69,6 @@
               <MenuItem x:Name="MenuViewErrors" Header="Error List" Click="OnToggleErrorsClicked" />
               <MenuItem x:Name="MenuViewTestExplorer" Header="Test Explorer" Click="OnToggleTestExplorerClicked" />
               <MenuItem x:Name="MenuViewNuGet" Header="NuGet Packages" Click="OnToggleNuGetClicked" />
-              <MenuItem x:Name="MenuViewGit" Header="Git" Click="OnToggleGitClicked" />
               <MenuItem x:Name="MenuViewTerminal" Header="Terminal" InputGesture="Ctrl+OemTilde" Click="OnToggleTerminalClicked" />
               <MenuItem x:Name="MenuViewProperties" Header="Properties" Click="OnTogglePropertiesClicked" />
               <Separator />

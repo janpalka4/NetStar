@@ -1,6 +1,6 @@
 {
   "id": "netstar.plugin.gitutils",
-  "name": "Git Utils Format Support",
-  "version": "0.1.0",
+  "name": "Git Integration",
+  "version": "0.2.0",
   "entryAssembly": "NetStar.Plugin.GitUtils.dll"
 }

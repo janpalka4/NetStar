@@ -51,7 +51,6 @@ public sealed class DockLayoutService
     public const string ScratchesPanelId = "scratches";
     public const string TestExplorerPanelId = "testExplorer";
     public const string NuGetManagerPanelId = "nugetManager";
-    public const string GitPanelId = "gitPanel";
     public const string DocumentPanelPrefix = "doc:";
 
     public const double MinSideWidth = 160;
@@ -469,7 +468,8 @@ public sealed class DockLayoutService
 
             foreach (var panel in snapshot.Panels)
             {
-                if (!string.IsNullOrWhiteSpace(panel.Id))
+                if (!string.IsNullOrWhiteSpace(panel.Id) &&
+                    !string.Equals(panel.Id, "gitPanel", StringComparison.OrdinalIgnoreCase))
                 {
                     _panels[panel.Id] = panel;
                 }

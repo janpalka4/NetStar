@@ -5,16 +5,90 @@ namespace NetStar.Plugin.GitUtils;
 public sealed class GitUtilsPlugin : IPlugin
 {
     public string Id => "netstar.plugin.gitutils";
-    public string Name => "Git Utils Format Support";
-    public Version Version => new(0, 1, 0);
+    public string Name => "Git Integration";
+    public Version Version => new(0, 2, 0);
+
+    private GitToolPanelController? _toolPanel;
 
     public void Initialize(IPluginContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         context.RegisterLanguageProvider(new GitUtilsLanguageProvider());
+        context.RegisterLanguageProvider(new GitDiffLanguageProvider());
+
+        if (context.Ui is not null)
+        {
+            _toolPanel = new GitToolPanelController(context.Ui, context.Workspace);
+            _toolPanel.Initialize();
+
+            context.Commands.Register(new GitActionCommand(
+                "git.togglePanel",
+                "Toggle Git Panel",
+                () =>
+                {
+                    _toolPanel.TogglePanel();
+                    return Task.CompletedTask;
+                }));
+            context.Commands.Register(new GitActionCommand(
+                "git.refresh",
+                "Git: Refresh",
+                () => _toolPanel.RefreshAsync()));
+            context.Commands.Register(new GitActionCommand(
+                "git.stageAll",
+                "Git: Stage All",
+                () => _toolPanel.RunGitActionAsync(["add", "-A"], "Staged all changes.")));
+            context.Commands.Register(new GitActionCommand(
+                "git.unstageAll",
+                "Git: Unstage All",
+                () => _toolPanel.RunGitActionAsync(["reset", "HEAD"], "Unstaged all changes.")));
+            context.Commands.Register(new GitActionCommand(
+                "git.fetch",
+                "Git: Fetch",
+                () => _toolPanel.RunGitActionAsync(["fetch"], "Fetch completed.")));
+            context.Commands.Register(new GitActionCommand(
+                "git.pull",
+                "Git: Pull",
+                () => _toolPanel.RunGitActionAsync(["pull"], "Pull completed.")));
+            context.Commands.Register(new GitActionCommand(
+                "git.push",
+                "Git: Push",
+                () => _toolPanel.RunGitActionAsync(["push"], "Push completed.")));
+            context.Commands.Register(new GitActionCommand(
+                "git.stash",
+                "Git: Stash Changes",
+                () => _toolPanel.RunGitActionAsync(["stash", "push"], "Stashed changes.")));
+            context.Commands.Register(new GitActionCommand(
+                "git.stashPop",
+                "Git: Pop Stash",
+                () => _toolPanel.RunGitActionAsync(["stash", "pop"], "Applied latest stash.")));
+            context.Commands.Register(new GitActionCommand(
+                "git.branch.create",
+                "Git: Create Branch…",
+                () => _toolPanel.CreateBranchAsync()));
+        }
     }
 
-    public void Shutdown() { }
+    public void Shutdown()
+    {
+        _toolPanel?.Dispose();
+        _toolPanel = null;
+    }
+}
+
+internal sealed class GitActionCommand(
+    string id,
+    string title,
+    Func<Task> executeAsync) : IIdeCommand
+{
+    public string Id => id;
+    public string Title => title;
+    public string? DefaultKeyGesture => null;
+    public string? Context => null;
+
+    public bool CanExecute(object? parameter = null) => true;
+
+    public Task ExecuteAsync(object? parameter = null, CancellationToken cancellationToken = default) =>
+        executeAsync();
 }
 
 public sealed class GitUtilsLanguageProvider : ILanguageProvider

@@ -8,7 +8,7 @@ namespace NetStar.Core.Launch;
 /// Služba jádra spravující registrované <see cref="ILaunchProvider"/>, aktivní launch profil
 /// a životní cyklus buildu a běhu aplikace.
 /// </summary>
-public sealed class LaunchService
+public sealed class LaunchService : ILaunchMonitor
 {
     private const string WorkspaceSettingsFileName = "workspace.json";
     private const string SelectedProfileKey = "selectedLaunchProfile";

@@ -11,6 +11,7 @@ using NetStar.Avalonia.Controls.Debug;
 using NetStar.Avalonia.Controls.Editor;
 using NetStar.Avalonia.Controls.Sql;
 using NetStar.Avalonia.Localization;
+using NetStar.Avalonia.UI;
 using NetStar.Core;
 using NetStar.Core.Caching;
 using NetStar.Core.Debug;
@@ -22,6 +23,7 @@ using NetStar.Core.Plugins;
 using NetStar.Core.Search;
 using NetStar.Core.Settings;
 using NetStar.Core.Sql;
+using NetStar.Core.UI;
 using NetStar.Core.Workspace;
 using NetStar.Sdk;
 
@@ -41,6 +43,9 @@ public partial class MainWindow : Window
     private readonly DebugService? _debugService;
     private readonly DatabaseConnectionService? _databaseService;
     private readonly ProjectTemplateService? _templateService;
+    private readonly PluginUiService? _pluginUiService;
+    private readonly Dictionary<string, PluginUiHostPanel> _pluginPanels = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (MenuItem Parent, MenuItem Item)> _pluginMenuItems = new(StringComparer.OrdinalIgnoreCase);
     private readonly IReadOnlyList<ICallHierarchyProvider> _callHierarchyProviders = [];
     private bool _suppressProfileSelection;
     private readonly SolutionExplorerControl _explorerControl = new();
@@ -57,7 +62,6 @@ public partial class MainWindow : Window
     private readonly ErrorListPanel _errorListPanel = new();
     private readonly TestExplorerPanel _testExplorerPanel = new();
     private readonly NuGetManagerPanel _nuGetPanel = new();
-    private readonly GitToolPanel _gitPanel = new();
     private readonly KeybindingService _keybindings = new();
     private readonly SqlExplorerPanel _sqlExplorerPanel = new();
     private readonly SqlResultsGridControl _sqlResultsPanel = new();
@@ -108,7 +112,8 @@ public partial class MainWindow : Window
         DebugService? debugService = null,
         IReadOnlyList<ICallHierarchyProvider>? callHierarchyProviders = null,
         ProjectTemplateService? templateService = null,
-        DatabaseConnectionService? databaseService = null) : this()
+        DatabaseConnectionService? databaseService = null,
+        PluginUiService? pluginUiService = null) : this()
     {
         _themeService = themeService;
         _uiSettings = uiSettings;
@@ -122,6 +127,7 @@ public partial class MainWindow : Window
         _debugService = debugService;
         _databaseService = databaseService;
         _templateService = templateService;
+        _pluginUiService = pluginUiService;
         _callHierarchyProviders = callHierarchyProviders ?? [];
 
         if (_databaseService is not null)
@@ -168,7 +174,6 @@ public partial class MainWindow : Window
             }
         };
         _nuGetPanel.SetSolutionRoot(_workspaceContext?.RootPath);
-        _gitPanel.SetRootPath(_workspaceContext?.RootPath);
         _keybindings.LoadOverridesFromFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ns", "keybindings.json"));
         _editorHost.AttachWorkspaceRootProvider(() => _workspaceContext?.RootPath);
         _scratchesPanel.OpenFileRequested += async (_, path) => await _editorHost.OpenFileAsync(path);
@@ -347,8 +352,8 @@ public partial class MainWindow : Window
         DockHost.RegisterPanel(DockLayoutService.ScratchesPanelId, _scratchesPanel);
         DockHost.RegisterPanel(DockLayoutService.TestExplorerPanelId, _testExplorerPanel);
         DockHost.RegisterPanel(DockLayoutService.NuGetManagerPanelId, _nuGetPanel);
-        DockHost.RegisterPanel(DockLayoutService.GitPanelId, _gitPanel);
         EnsureDebugPanels();
+        AttachPluginUiService();
         DockHost.Initialize(dockLayout, uiSettings, this);
 
         AppendOutput(Loc.Format("status.ideReady", loadedPlugins.Count));
@@ -792,7 +797,6 @@ public partial class MainWindow : Window
             _databaseService?.SetWorkspaceRoot(null);
             _nuGetPanel.SetSolutionRoot(null);
             _testExplorerPanel.SetSolutionRoot(null);
-            _gitPanel.SetRootPath(null);
             if (_launchService is not null)
             {
                 _ = _launchService.RefreshAsync(null);
@@ -806,7 +810,6 @@ public partial class MainWindow : Window
         _scratchesPanel.SetDirectory(GetScratchesDirectory());
         _nuGetPanel.SetSolutionRoot(rootPath);
         _testExplorerPanel.SetSolutionRoot(rootPath);
-        _gitPanel.SetRootPath(rootPath);
 
         _cacheService?.SetSolutionRoot(rootPath);
         _workspaceContext?.Open(rootPath);
@@ -1192,7 +1195,6 @@ public partial class MainWindow : Window
         _dockLayout.EnsurePanel(DockLayoutService.ScratchesPanelId, "Scratches", DockZone.Left, defaultVisible: true);
         _dockLayout.EnsurePanel(DockLayoutService.TestExplorerPanelId, "Test Explorer", DockZone.Bottom, defaultVisible: false);
         _dockLayout.EnsurePanel(DockLayoutService.NuGetManagerPanelId, "NuGet Packages", DockZone.Bottom, defaultVisible: false);
-        _dockLayout.EnsurePanel(DockLayoutService.GitPanelId, "Git", DockZone.Left, defaultVisible: false);
     }
 
     private void OnToggleScratchesClicked(object? sender, RoutedEventArgs e) =>
@@ -2357,8 +2359,454 @@ public partial class MainWindow : Window
     private void OnToggleNuGetClicked(object? sender, RoutedEventArgs e) =>
         TogglePanel(DockLayoutService.NuGetManagerPanelId);
 
-    private void OnToggleGitClicked(object? sender, RoutedEventArgs e) =>
-        TogglePanel(DockLayoutService.GitPanelId);
+    private void AttachPluginUiService()
+    {
+        if (_pluginUiService is null)
+        {
+            return;
+        }
+
+        foreach (var panel in _pluginUiService.Panels)
+        {
+            RegisterPluginPanelInHost(panel);
+        }
+
+        foreach (var item in _pluginUiService.MenuItems)
+        {
+            RegisterPluginMenuItemInHost(item);
+        }
+
+        _pluginUiService.PanelRegistered += OnPluginPanelRegistered;
+        _pluginUiService.PanelUnregistered += OnPluginPanelUnregistered;
+        _pluginUiService.PanelVisibilityRequested += OnPluginPanelVisibilityRequested;
+        _pluginUiService.PanelContentUpdated += OnPluginPanelContentUpdated;
+        _pluginUiService.PanelElementTextUpdated += OnPluginPanelElementTextUpdated;
+        _pluginUiService.PanelElementEnabledUpdated += OnPluginPanelElementEnabledUpdated;
+        _pluginUiService.PanelContainerChildrenReplaced += OnPluginPanelContainerChildrenReplaced;
+        _pluginUiService.PanelSparklineUpdated += OnPluginPanelSparklineUpdated;
+        _pluginUiService.MenuItemRegistered += OnPluginMenuItemRegistered;
+        _pluginUiService.MenuItemUnregistered += OnPluginMenuItemUnregistered;
+        _pluginUiService.StatusMessagePosted += OnPluginStatusMessagePosted;
+        _pluginUiService.UiActionPosted += OnPluginUiActionPosted;
+        _pluginUiService.OpenFileRequested += OnPluginOpenFileRequested;
+        _pluginUiService.OpenTextDocumentRequested += OnPluginOpenTextDocumentRequested;
+        _pluginUiService.MessageRequested += OnPluginMessageRequested;
+        _pluginUiService.ConfirmRequested += OnPluginConfirmRequested;
+        _pluginUiService.PromptRequested += OnPluginPromptRequested;
+        _pluginUiService.ClipboardTextRequested += OnPluginClipboardTextRequested;
+        _explorerControl.AttachPluginContextMenuProvider(() => _pluginUiService.ContextMenuItems);
+    }
+
+    private void DetachPluginUiService()
+    {
+        if (_pluginUiService is null)
+        {
+            return;
+        }
+
+        _pluginUiService.PanelRegistered -= OnPluginPanelRegistered;
+        _pluginUiService.PanelUnregistered -= OnPluginPanelUnregistered;
+        _pluginUiService.PanelVisibilityRequested -= OnPluginPanelVisibilityRequested;
+        _pluginUiService.PanelContentUpdated -= OnPluginPanelContentUpdated;
+        _pluginUiService.PanelElementTextUpdated -= OnPluginPanelElementTextUpdated;
+        _pluginUiService.PanelElementEnabledUpdated -= OnPluginPanelElementEnabledUpdated;
+        _pluginUiService.PanelContainerChildrenReplaced -= OnPluginPanelContainerChildrenReplaced;
+        _pluginUiService.PanelSparklineUpdated -= OnPluginPanelSparklineUpdated;
+        _pluginUiService.MenuItemRegistered -= OnPluginMenuItemRegistered;
+        _pluginUiService.MenuItemUnregistered -= OnPluginMenuItemUnregistered;
+        _pluginUiService.StatusMessagePosted -= OnPluginStatusMessagePosted;
+        _pluginUiService.UiActionPosted -= OnPluginUiActionPosted;
+        _pluginUiService.OpenFileRequested -= OnPluginOpenFileRequested;
+        _pluginUiService.OpenTextDocumentRequested -= OnPluginOpenTextDocumentRequested;
+        _pluginUiService.MessageRequested -= OnPluginMessageRequested;
+        _pluginUiService.ConfirmRequested -= OnPluginConfirmRequested;
+        _pluginUiService.PromptRequested -= OnPluginPromptRequested;
+        _pluginUiService.ClipboardTextRequested -= OnPluginClipboardTextRequested;
+    }
+
+    private void RegisterPluginPanelInHost(UiPanelDescriptor descriptor)
+    {
+        if (_pluginUiService is null)
+        {
+            return;
+        }
+
+        var host = new PluginUiHostPanel();
+        var handle = _pluginUiService.GetPanelHandle(descriptor.Id);
+        if (handle is not null)
+        {
+            host.Render(descriptor.ContentFactory(handle));
+        }
+
+        _pluginPanels[descriptor.Id] = host;
+        DockHost.RegisterPanel(descriptor.Id, host);
+
+        var zone = descriptor.DefaultZone switch
+        {
+            UiDockZone.Left => DockZone.Left,
+            UiDockZone.Right => DockZone.Right,
+            UiDockZone.Bottom => DockZone.Bottom,
+            UiDockZone.Center => DockZone.Center,
+            _ => DockZone.Left
+        };
+        _dockLayout?.EnsurePanel(descriptor.Id, descriptor.Title, zone, descriptor.DefaultVisible);
+    }
+
+    private void RegisterPluginMenuItemInHost(UiMenuItemRegistration item)
+    {
+        var parentMenu = item.MenuPath.ToLowerInvariant() switch
+        {
+            "file" => MenuFile,
+            "edit" => MenuEdit,
+            "view" => MenuView,
+            "build" => MenuBuild,
+            "debug" => MenuDebug,
+            "sql" => MenuSql,
+            _ => MenuView
+        };
+
+        var menuItem = new MenuItem
+        {
+            Header = item.Header
+        };
+        if (!string.IsNullOrWhiteSpace(item.InputGesture))
+        {
+            try
+            {
+                menuItem.InputGesture = KeyGesture.Parse(item.InputGesture);
+            }
+            catch
+            {
+                // Ignore invalid gesture strings from plugins.
+            }
+        }
+
+        menuItem.Click += async (_, _) => await item.OnClick();
+        parentMenu.Items.Add(menuItem);
+        _pluginMenuItems[item.Id] = (parentMenu, menuItem);
+    }
+
+    private void OnPluginPanelRegistered(object? sender, UiPanelDescriptor descriptor) =>
+        Dispatcher.UIThread.Post(() => RegisterPluginPanelInHost(descriptor));
+
+    private void OnPluginPanelUnregistered(object? sender, string panelId) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            _pluginPanels.Remove(panelId);
+            DockHost.UnregisterPanel(panelId);
+            _dockLayout?.RemovePanel(panelId, persist: false);
+        });
+
+    private void OnPluginPanelVisibilityRequested(object? sender, PluginPanelVisibilityRequest req) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (req.IsVisible is null)
+            {
+                TogglePanel(req.PanelId);
+            }
+            else if (req.IsVisible.Value)
+            {
+                ShowPanel(req.PanelId);
+            }
+            else
+            {
+                _dockLayout?.SetPanelVisible(req.PanelId, false);
+            }
+        });
+
+    private void OnPluginPanelContentUpdated(object? sender, PluginPanelContentUpdate update) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_pluginPanels.TryGetValue(update.PanelId, out var host))
+            {
+                host.Render(update.Content);
+            }
+        });
+
+    private void OnPluginPanelElementTextUpdated(object? sender, PluginPanelTextUpdate update) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_pluginPanels.TryGetValue(update.PanelId, out var host))
+            {
+                host.SetText(update.Key, update.Value, update.Color);
+            }
+        });
+
+    private void OnPluginPanelElementEnabledUpdated(object? sender, PluginPanelEnabledUpdate update) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_pluginPanels.TryGetValue(update.PanelId, out var host))
+            {
+                host.SetEnabled(update.Key, update.IsEnabled);
+            }
+        });
+
+    private void OnPluginPanelContainerChildrenReplaced(object? sender, PluginPanelChildrenUpdate update) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_pluginPanels.TryGetValue(update.PanelId, out var host))
+            {
+                host.ReplaceChildren(update.Key, update.Children);
+            }
+        });
+
+    private void OnPluginPanelSparklineUpdated(object? sender, PluginPanelSparklineUpdate update) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_pluginPanels.TryGetValue(update.PanelId, out var host))
+            {
+                host.UpdateSparkline(update.Key, update.Values, update.MaxValue);
+            }
+        });
+
+    private void OnPluginMenuItemRegistered(object? sender, UiMenuItemRegistration item) =>
+        Dispatcher.UIThread.Post(() => RegisterPluginMenuItemInHost(item));
+
+    private void OnPluginMenuItemUnregistered(object? sender, string itemId) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_pluginMenuItems.Remove(itemId, out var entry))
+            {
+                entry.Parent.Items.Remove(entry.Item);
+            }
+        });
+
+    private void OnPluginStatusMessagePosted(object? sender, string message) =>
+        Dispatcher.UIThread.Post(() => StatusBarText.Text = message);
+
+    private void OnPluginUiActionPosted(object? sender, Action action) =>
+        Dispatcher.UIThread.Post(action);
+
+    private void OnPluginOpenFileRequested(object? sender, PluginOpenFileRequest req) =>
+        Dispatcher.UIThread.Post(async () =>
+        {
+            await _editorHost.OpenFileAsync(req.FilePath);
+            if (req.Line is int line && line > 0)
+            {
+                _editorHost.Editor.GoToLine(line, 1);
+            }
+        });
+
+    private void OnPluginMessageRequested(object? sender, PluginMessageRequest req) =>
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                var okBtn = new Button
+                {
+                    Classes = { "primary" },
+                    Content = "OK",
+                    MinWidth = 72,
+                    Padding = new Thickness(14, 6),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    HorizontalContentAlignment = HorizontalAlignment.Center
+                };
+                var dialog = new Window
+                {
+                    Title = req.Title,
+                    Width = 420,
+                    SizeToContent = SizeToContent.Height,
+                    CanResize = false,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Content = new StackPanel
+                    {
+                        Margin = new Thickness(20),
+                        Spacing = 16,
+                        Children =
+                        {
+                            new TextBlock { Text = req.Message, TextWrapping = TextWrapping.Wrap, FontSize = 13 },
+                            okBtn
+                        }
+                    }
+                };
+                dialog.Bind(Window.BackgroundProperty, dialog.GetResourceObservable("Theme.Background"));
+                okBtn.Click += (_, _) => dialog.Close();
+                await dialog.ShowDialog(this);
+                req.Completion.TrySetResult();
+            }
+            catch (Exception ex)
+            {
+                req.Completion.TrySetException(ex);
+            }
+        });
+
+    private void OnPluginConfirmRequested(object? sender, PluginConfirmRequest req) =>
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                var confirmed = false;
+                var cancelBtn = new Button
+                {
+                    Classes = { "secondary" },
+                    Content = req.CancelLabel,
+                    MinWidth = 76,
+                    Padding = new Thickness(14, 6),
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    HorizontalContentAlignment = HorizontalAlignment.Center
+                };
+                var confirmBtn = new Button
+                {
+                    Classes = { "primary" },
+                    Content = req.ConfirmLabel,
+                    MinWidth = 76,
+                    Padding = new Thickness(14, 6),
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    HorizontalContentAlignment = HorizontalAlignment.Center
+                };
+                var dialog = new Window
+                {
+                    Title = req.Title,
+                    Width = 440,
+                    SizeToContent = SizeToContent.Height,
+                    CanResize = false,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Content = new StackPanel
+                    {
+                        Margin = new Thickness(20),
+                        Spacing = 16,
+                        Children =
+                        {
+                            new TextBlock { Text = req.Message, TextWrapping = TextWrapping.Wrap, FontSize = 13 },
+                            new StackPanel
+                            {
+                                Orientation = Orientation.Horizontal,
+                                HorizontalAlignment = HorizontalAlignment.Right,
+                                Spacing = 8,
+                                Children = { cancelBtn, confirmBtn }
+                            }
+                        }
+                    }
+                };
+                dialog.Bind(Window.BackgroundProperty, dialog.GetResourceObservable("Theme.Background"));
+                cancelBtn.Click += (_, _) => dialog.Close();
+                confirmBtn.Click += (_, _) =>
+                {
+                    confirmed = true;
+                    dialog.Close();
+                };
+                await dialog.ShowDialog(this);
+                req.Completion.TrySetResult(confirmed);
+            }
+            catch (Exception ex)
+            {
+                req.Completion.TrySetException(ex);
+            }
+        });
+
+    private void OnPluginPromptRequested(object? sender, PluginPromptRequest req) =>
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                string? result = null;
+                var inputBox = new TextBox
+                {
+                    Classes = { "shadcn" },
+                    Text = req.DefaultValue,
+                    Watermark = req.Placeholder
+                };
+                var cancelBtn = new Button
+                {
+                    Classes = { "secondary" },
+                    Content = req.CancelLabel,
+                    MinWidth = 76,
+                    Padding = new Thickness(14, 6),
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    HorizontalContentAlignment = HorizontalAlignment.Center
+                };
+                var confirmBtn = new Button
+                {
+                    Classes = { "primary" },
+                    Content = req.ConfirmLabel,
+                    MinWidth = 76,
+                    Padding = new Thickness(14, 6),
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    HorizontalContentAlignment = HorizontalAlignment.Center
+                };
+                var dialog = new Window
+                {
+                    Title = req.Title,
+                    Width = 440,
+                    SizeToContent = SizeToContent.Height,
+                    CanResize = false,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Content = new StackPanel
+                    {
+                        Margin = new Thickness(20),
+                        Spacing = 12,
+                        Children =
+                        {
+                            new TextBlock { Text = req.Message, TextWrapping = TextWrapping.Wrap, FontSize = 13 },
+                            inputBox,
+                            new StackPanel
+                            {
+                                Orientation = Orientation.Horizontal,
+                                HorizontalAlignment = HorizontalAlignment.Right,
+                                Spacing = 8,
+                                Margin = new Thickness(0, 4, 0, 0),
+                                Children = { cancelBtn, confirmBtn }
+                            }
+                        }
+                    }
+                };
+                dialog.Bind(Window.BackgroundProperty, dialog.GetResourceObservable("Theme.Background"));
+                cancelBtn.Click += (_, _) => dialog.Close();
+                confirmBtn.Click += (_, _) =>
+                {
+                    result = inputBox.Text;
+                    dialog.Close();
+                };
+                inputBox.KeyDown += (_, e) =>
+                {
+                    if (e.Key == Key.Enter)
+                    {
+                        e.Handled = true;
+                        result = inputBox.Text;
+                        dialog.Close();
+                    }
+                    else if (e.Key == Key.Escape)
+                    {
+                        e.Handled = true;
+                        dialog.Close();
+                    }
+                };
+                dialog.Opened += (_, _) => inputBox.Focus();
+                await dialog.ShowDialog(this);
+                req.Completion.TrySetResult(result);
+            }
+            catch (Exception ex)
+            {
+                req.Completion.TrySetException(ex);
+            }
+        });
+
+    private void OnPluginOpenTextDocumentRequested(object? sender, PluginOpenTextDocumentRequest req) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            var doc = new TextDocument(req.Content, req.Title, req.LanguageId);
+            _editorHost.OpenDocument(doc);
+        });
+
+    private void OnPluginClipboardTextRequested(object? sender, PluginClipboardRequest req) =>
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+                if (clipboard is not null)
+                {
+                    await clipboard.SetTextAsync(req.Text);
+                }
+
+                req.Completion.TrySetResult();
+            }
+            catch (Exception ex)
+            {
+                req.Completion.TrySetException(ex);
+            }
+        });
 
     private bool TryDispatchKeybindingCommand(string? commandId, object? sender, KeyEventArgs e)
     {
@@ -2650,6 +3098,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         Loc.LanguageChanged -= OnLanguageChanged;
+        DetachPluginUiService();
         if (_workspaceContext is not null)
         {
             _workspaceContext.FilesChanged -= OnWorkspaceFilesChanged;

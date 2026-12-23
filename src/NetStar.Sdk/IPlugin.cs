@@ -19,6 +19,8 @@ public interface IPluginContext
     IBackgroundTaskService? Tasks => null;
     IWorkspaceContext? Workspace => null;
     IDatabaseCatalogProvider? DatabaseCatalog => null;
+    IUiService? Ui => null;
+    ILaunchMonitor? Launch => null;
 
     void RegisterLanguageProvider(ILanguageProvider provider);
     void RegisterExplorerProvider(IExplorerProvider provider);

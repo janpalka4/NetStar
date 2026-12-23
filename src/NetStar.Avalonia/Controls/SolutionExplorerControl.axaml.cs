@@ -27,6 +27,10 @@ public partial class SolutionExplorerControl : UserControl
     private CancellationTokenSource? _loadCts;
     private IDisposable? _watcher;
     private (string Path, bool IsCut)? _clipboardEntry;
+    private Func<IReadOnlyList<UiContextMenuItemRegistration>>? _pluginContextMenuProvider;
+
+    public void AttachPluginContextMenuProvider(Func<IReadOnlyList<UiContextMenuItemRegistration>> provider) =>
+        _pluginContextMenuProvider = provider;
 
     public event EventHandler<ExplorerNode>? FileOpened;
     public event EventHandler<string>? PathDeleted;
@@ -549,7 +553,50 @@ public partial class SolutionExplorerControl : UserControl
             menu.Items.Add(CreateMenuItem(Loc.Get("explorer.ctx.properties"), () => _ = ShowPropertiesAsync(vm)));
         }
 
+        AppendPluginContextMenuItems(menu, vm);
         return menu;
+    }
+
+    private void AppendPluginContextMenuItems(ContextMenu menu, ExplorerNodeViewModel vm)
+    {
+        var items = _pluginContextMenuProvider?.Invoke();
+        if (items is null || items.Count == 0)
+        {
+            return;
+        }
+
+        var ctx = new UiFileContext(vm.FullPath, vm.IsDirectory, _rootPath);
+        var visibleItems = items
+            .Where(i => i.IsVisible is null || i.IsVisible(ctx))
+            .ToList();
+        if (visibleItems.Count == 0)
+        {
+            return;
+        }
+
+        menu.Items.Add(new Separator());
+
+        var groups = new Dictionary<string, MenuItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in visibleItems)
+        {
+            var isEnabled = entry.IsEnabled is null || entry.IsEnabled(ctx);
+            var menuItem = CreateMenuItem(entry.Header, () => _ = entry.OnClick(ctx), isEnabled);
+
+            if (string.IsNullOrWhiteSpace(entry.Group))
+            {
+                menu.Items.Add(menuItem);
+                continue;
+            }
+
+            if (!groups.TryGetValue(entry.Group, out var groupItem))
+            {
+                groupItem = new MenuItem { Header = entry.Group };
+                groups[entry.Group] = groupItem;
+                menu.Items.Add(groupItem);
+            }
+
+            groupItem.Items.Add(menuItem);
+        }
     }
 
     private static MenuItem CreateMenuItem(string header, Action action, bool isEnabled = true)

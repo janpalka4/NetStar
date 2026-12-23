@@ -20,6 +20,7 @@ using NetStar.Core.Settings;
 using NetStar.Core.Sql;
 using NetStar.Core.Tasks;
 using NetStar.Core.Themes;
+using NetStar.Core.UI;
 using NetStar.Core.Workspace;
 using NetStar.Sdk;
 
@@ -112,6 +113,7 @@ public partial class App : Application
         var callHierarchyProviders = new List<ICallHierarchyProvider>();
         var projectTemplateService = new ProjectTemplateService();
         var databaseService = new DatabaseConnectionService();
+        var pluginUiService = new PluginUiService();
 
         commands.Register(new UiScaleCommand("ui.scale.increase", "Zvětšit měřítko UI", "Ctrl+OemPlus", s => s.IncreaseScale(), uiSettings));
         commands.Register(new UiScaleCommand("ui.scale.decrease", "Zmenšit měřítko UI", "Ctrl+OemMinus", s => s.DecreaseScale(), uiSettings));
@@ -152,7 +154,8 @@ public partial class App : Application
                     debugService,
                     callHierarchyProviders,
                     projectTemplateService,
-                    databaseService);
+                    databaseService,
+                    pluginUiService);
                 plugin.Instance.Initialize(context);
             }
         }
@@ -197,7 +200,8 @@ public partial class App : Application
                 debugService,
                 callHierarchyProviders,
                 projectTemplateService,
-                databaseService);
+                databaseService,
+                pluginUiService);
             desktop.MainWindow = mainWindow;
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             mainWindow.Show();
@@ -223,7 +227,8 @@ public partial class App : Application
         DebugService debugService,
         List<ICallHierarchyProvider> callHierarchyProviders,
         ProjectTemplateService projectTemplateService,
-        DatabaseConnectionService databaseService) : IPluginContext
+        DatabaseConnectionService databaseService,
+        PluginUiService pluginUiService) : IPluginContext
     {
         public ICommandService Commands { get; } = commands;
         public IPluginCache Cache { get; } = cache;
@@ -232,6 +237,8 @@ public partial class App : Application
         public IBackgroundTaskService? Tasks { get; } = tasks;
         public IWorkspaceContext? Workspace { get; } = workspace;
         public IDatabaseCatalogProvider? DatabaseCatalog { get; } = databaseService;
+        public IUiService? Ui { get; } = pluginUiService;
+        public ILaunchMonitor? Launch { get; } = launchService;
 
         public void RegisterLanguageProvider(ILanguageProvider provider)
         {

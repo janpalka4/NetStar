@@ -70,3 +70,14 @@ public interface ILaunchProvider
 
     Task StopAsync(CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// Read-only view of the host's launch lifecycle so plugins (such as profilers)
+/// can react automatically when an application starts or stops running.
+/// </summary>
+public interface ILaunchMonitor
+{
+    LaunchState State { get; }
+    LaunchProfile? SelectedProfile { get; }
+    event EventHandler<LaunchState>? StateChanged;
+}

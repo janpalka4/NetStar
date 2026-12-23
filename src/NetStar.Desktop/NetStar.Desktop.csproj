@@ -46,6 +46,8 @@
                       ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.Sql\NetStar.Plugin.Sql.csproj"
                       ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.DotNetProfiler\NetStar.Plugin.DotNetProfiler.csproj"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <Target Name="CollectPluginFiles">
@@ -62,6 +64,7 @@
       <GitUtilsPluginFiles Include="..\..\plugins\NetStar.Plugin.GitUtils\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
       <XamlPluginFiles Include="..\..\plugins\NetStar.Plugin.Xaml\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
       <SqlPluginFiles Include="..\..\plugins\NetStar.Plugin.Sql\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
+      <DotNetProfilerPluginFiles Include="..\..\plugins\NetStar.Plugin.DotNetProfiler\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
     </ItemGroup>
   </Target>
 
@@ -102,6 +105,9 @@
     <Copy SourceFiles="@(SqlPluginFiles)"
           DestinationFiles="@(SqlPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.Sql/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(DotNetProfilerPluginFiles)"
+          DestinationFiles="@(DotNetProfilerPluginFiles->'$(OutputPath)plugins/NetStar.Plugin.DotNetProfiler/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
   </Target>
 
   <Target Name="CopyPluginsToPublish" AfterTargets="Publish" DependsOnTargets="CollectPluginFiles">
@@ -140,6 +146,9 @@
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(SqlPluginFiles)"
           DestinationFiles="@(SqlPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.Sql/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(DotNetProfilerPluginFiles)"
+          DestinationFiles="@(DotNetProfilerPluginFiles->'$(PublishDir)plugins/NetStar.Plugin.DotNetProfiler/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
   </Target>
 

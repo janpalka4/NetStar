@@ -28,6 +28,7 @@
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.Markdown\NetStar.Plugin.Markdown.csproj" />
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.Csv\NetStar.Plugin.Csv.csproj" />
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.GitUtils\NetStar.Plugin.GitUtils.csproj" />
+    <ProjectReference Include="..\..\plugins\NetStar.Plugin.DotNetProfiler\NetStar.Plugin.DotNetProfiler.csproj" />
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.Xaml\NetStar.Plugin.Xaml.csproj" />
     <ProjectReference Include="..\..\plugins\NetStar.Plugin.Sql\NetStar.Plugin.Sql.csproj" />
   </ItemGroup>

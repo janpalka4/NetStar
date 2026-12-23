@@ -73,6 +73,10 @@ public static class FileFormatDetector
         [".csv"] = "csv",
         [".tsv"] = "csv",
 
+        // Diff / Patch
+        [".diff"] = "diff",
+        [".patch"] = "diff",
+
         // Other common formats
         [".js"] = "javascript",
         [".mjs"] = "javascript",

@@ -1,0 +1,6 @@
+{
+  "id": "netstar.plugin.dotnetprofiler",
+  "name": ".NET Profiler",
+  "version": "0.1.0",
+  "entryAssembly": "NetStar.Plugin.DotNetProfiler.dll"
+}
