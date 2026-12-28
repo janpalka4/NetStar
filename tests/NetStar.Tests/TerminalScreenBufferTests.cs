@@ -107,27 +107,63 @@ public sealed class TerminalScreenBufferTests
     {
         var buffer = new TerminalScreenBuffer(rows: 5, cols: 20);
         Assert.False(buffer.MouseTrackingEnabled);
+        Assert.False(buffer.MouseButtonMotionTrackingEnabled);
+        Assert.False(buffer.MouseAnyMotionTrackingEnabled);
         Assert.False(buffer.SgrMouseMode);
 
         buffer.Write("\u001b[?1000;1006h");
         Assert.True(buffer.MouseTrackingEnabled);
+        Assert.False(buffer.MouseButtonMotionTrackingEnabled);
+        Assert.False(buffer.MouseAnyMotionTrackingEnabled);
         Assert.True(buffer.SgrMouseMode);
 
         buffer.Write("\u001b[?1002h");
         buffer.Write("\u001b[?1000l");
         Assert.True(buffer.MouseTrackingEnabled);
+        Assert.True(buffer.MouseButtonMotionTrackingEnabled);
+        Assert.False(buffer.MouseAnyMotionTrackingEnabled);
 
         buffer.Write("\u001b[?1002l\u001b[?1006l");
         Assert.False(buffer.MouseTrackingEnabled);
+        Assert.False(buffer.MouseButtonMotionTrackingEnabled);
         Assert.False(buffer.SgrMouseMode);
 
         buffer.Write("\u001b[?1003h\u001b[?1006h");
         Assert.True(buffer.MouseTrackingEnabled);
+        Assert.True(buffer.MouseButtonMotionTrackingEnabled);
+        Assert.True(buffer.MouseAnyMotionTrackingEnabled);
         Assert.True(buffer.SgrMouseMode);
 
         buffer.Write("\u001bc");
         Assert.False(buffer.MouseTrackingEnabled);
+        Assert.False(buffer.MouseButtonMotionTrackingEnabled);
+        Assert.False(buffer.MouseAnyMotionTrackingEnabled);
         Assert.False(buffer.SgrMouseMode);
+    }
+
+    [Fact]
+    public void Write_ParsesOsc52ClipboardWritesAndIgnoresQueries()
+    {
+        var buffer = new TerminalScreenBuffer(rows: 3, cols: 20);
+        var received = new List<string>();
+        buffer.ClipboardWriteRequested += (_, text) => received.Add(text);
+
+        // BEL-terminated OSC 52 with UTF-8 text.
+        var belPayload = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("ahoj světe"));
+        buffer.Write($"\u001b]52;c;{belPayload}\u0007");
+        Assert.Single(received);
+        Assert.Equal("ahoj světe", received[0]);
+
+        // ST-terminated OSC 52.
+        var stPayload = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("second copy"));
+        buffer.Write($"\u001b]52;c;{stPayload}\u001b\\");
+        Assert.Equal(2, received.Count);
+        Assert.Equal("second copy", received[1]);
+
+        // Query ('?') and invalid base64 must be ignored.
+        buffer.Write("\u001b]52;c;?\u0007");
+        buffer.Write("\u001b]52;c;%%%not-base64%%%\u0007");
+        Assert.Equal(2, received.Count);
     }
 }
 

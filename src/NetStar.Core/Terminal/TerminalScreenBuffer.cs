@@ -62,6 +62,7 @@ public sealed record TerminalSnapshot(
 public sealed class TerminalScreenBuffer
 {
     private const int DefaultMaxScrollback = 5000;
+    private const int MaxOscBufferLength = 262_144;
 
     private readonly object _sync = new();
     private readonly int _maxScrollback;
@@ -106,9 +107,12 @@ public sealed class TerminalScreenBuffer
     public bool ApplicationCursorKeys { get { lock (_sync) return _applicationCursorKeys; } }
     public bool BracketedPasteMode { get { lock (_sync) return _bracketedPasteMode; } }
     public bool MouseTrackingEnabled { get { lock (_sync) return _mouseMode1000 || _mouseMode1002 || _mouseMode1003; } }
+    public bool MouseButtonMotionTrackingEnabled { get { lock (_sync) return _mouseMode1002 || _mouseMode1003; } }
+    public bool MouseAnyMotionTrackingEnabled { get { lock (_sync) return _mouseMode1003; } }
     public bool SgrMouseMode { get { lock (_sync) return _sgrMouseMode; } }
 
     public event EventHandler<string>? TitleChanged;
+    public event EventHandler<string>? ClipboardWriteRequested;
 
     public TerminalScreenBuffer(int rows = 24, int cols = 80, int maxScrollback = DefaultMaxScrollback)
     {
@@ -125,17 +129,23 @@ public sealed class TerminalScreenBuffer
     public void Write(ReadOnlySpan<char> text)
     {
         string? newTitle = null;
+        string? clipboardText = null;
         lock (_sync)
         {
             foreach (var ch in text)
             {
-                ProcessChar(ch, ref newTitle);
+                ProcessChar(ch, ref newTitle, ref clipboardText);
             }
         }
 
         if (newTitle is not null)
         {
             TitleChanged?.Invoke(this, newTitle);
+        }
+
+        if (clipboardText is not null)
+        {
+            ClipboardWriteRequested?.Invoke(this, clipboardText);
         }
     }
 
@@ -290,7 +300,7 @@ public sealed class TerminalScreenBuffer
         return sb.ToString();
     }
 
-    private void ProcessChar(char ch, ref string? newTitle)
+    private void ProcessChar(char ch, ref string? newTitle, ref string? clipboardText)
     {
         switch (_parserState)
         {
@@ -327,14 +337,15 @@ public sealed class TerminalScreenBuffer
             case ParserState.Osc:
                 if (ch == '\u0007')
                 {
-                    newTitle = FinishOsc() ?? newTitle;
+                    newTitle = FinishOsc(out var clip) ?? newTitle;
+                    clipboardText = clip ?? clipboardText;
                     _parserState = ParserState.Normal;
                 }
                 else if (ch == '\u001b')
                 {
                     _parserState = ParserState.OscEscape;
                 }
-                else if (_oscBuffer.Length < 512)
+                else if (_oscBuffer.Length < MaxOscBufferLength)
                 {
                     _oscBuffer.Append(ch);
                 }
@@ -343,7 +354,8 @@ public sealed class TerminalScreenBuffer
             case ParserState.OscEscape:
                 if (ch == '\\')
                 {
-                    newTitle = FinishOsc() ?? newTitle;
+                    newTitle = FinishOsc(out var clip) ?? newTitle;
+                    clipboardText = clip ?? clipboardText;
                 }
                 _parserState = ParserState.Normal;
                 break;
@@ -438,17 +450,41 @@ public sealed class TerminalScreenBuffer
         }
     }
 
-    private string? FinishOsc()
+    private string? FinishOsc(out string? clipboardText)
     {
+        clipboardText = null;
         var payload = _oscBuffer.ToString();
         _oscBuffer.Clear();
         var sep = payload.IndexOf(';');
-        if (sep > 0)
+        if (sep <= 0)
         {
-            var code = payload[..sep];
-            if (code is "0" or "2")
+            return null;
+        }
+
+        var code = payload[..sep];
+        if (code is "0" or "2")
+        {
+            return payload[(sep + 1)..];
+        }
+
+        if (code == "52")
+        {
+            var rest = payload[(sep + 1)..];
+            var dataSep = rest.IndexOf(';');
+            if (dataSep >= 0)
             {
-                return payload[(sep + 1)..];
+                var base64Data = rest[(dataSep + 1)..];
+                if (!string.IsNullOrEmpty(base64Data) && base64Data != "?")
+                {
+                    try
+                    {
+                        var bytes = Convert.FromBase64String(base64Data);
+                        clipboardText = Encoding.UTF8.GetString(bytes);
+                    }
+                    catch (FormatException)
+                    {
+                    }
+                }
             }
         }
 

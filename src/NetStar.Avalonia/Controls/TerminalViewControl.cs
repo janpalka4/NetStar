@@ -81,6 +81,11 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
     private (int Row, int Col)? _selAnchor;
     private (int Row, int Col)? _selEnd;
 
+    // Stav přeposílání myši do PTY (např. agy, tmux, vim se zapnutým mouse trackingem).
+    private bool _isForwardingMouseDrag;
+    private int _forwardedMouseButton = -1;
+    private (int Row, int Col)? _lastForwardedMotionCell;
+
     // Hoverovaný odkaz (soubor nebo URL) pod kurzorem.
     private (int Row, TerminalLink Link)? _hoveredLink;
     public string? WorkingDirectory { get; set; }
@@ -131,6 +136,7 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         if (_session is not null)
         {
             _session.ScreenChanged -= OnScreenChanged;
+            _session.ClipboardWriteRequested -= OnClipboardWriteRequested;
         }
 
         if (_uiSettings is not null)
@@ -148,6 +154,7 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         _themeService = themeService;
 
         _session.ScreenChanged += OnScreenChanged;
+        _session.ClipboardWriteRequested += OnClipboardWriteRequested;
         _uiSettings.EditorFontChanged += OnEditorFontChanged;
         if (_themeService is not null)
         {
@@ -352,28 +359,57 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         Focus();
 
         var point = e.GetPosition(this);
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        var props = e.GetCurrentPoint(this).Properties;
+        if (props.IsLeftButtonPressed &&
+            TryGetScrollbarRects(out var track, out var thumb) &&
+            point.X >= Bounds.Width - ScrollbarHitWidth)
         {
-            if (TryGetScrollbarRects(out var track, out var thumb) &&
-                point.X >= Bounds.Width - ScrollbarHitWidth)
+            _isDraggingScrollbar = true;
+            if (point.Y >= thumb.Top && point.Y <= thumb.Bottom)
             {
-                _isDraggingScrollbar = true;
-                if (point.Y >= thumb.Top && point.Y <= thumb.Bottom)
-                {
-                    _scrollbarDragGrabOffset = point.Y - thumb.Top;
-                }
-                else
-                {
-                    _scrollbarDragGrabOffset = thumb.Height * 0.5;
-                    UpdateScrollFromThumbTop(point.Y - _scrollbarDragGrabOffset, track, thumb.Height);
-                }
+                _scrollbarDragGrabOffset = point.Y - thumb.Top;
+            }
+            else
+            {
+                _scrollbarDragGrabOffset = thumb.Height * 0.5;
+                UpdateScrollFromThumbTop(point.Y - _scrollbarDragGrabOffset, track, thumb.Height);
+            }
 
+            e.Pointer.Capture(this);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        // Aplikace se zapnutým mouse trackingem (např. agy, tmux, vim) dostávají kliknutí i tažení myší
+        // přímo do PTY a samy řídí výběr textu i zápis do schránky přes OSC 52.
+        // Podržení Shift obchází tracking a umožní nativní výběr v terminálu (Ctrl+Shift+C).
+        var bypassMouseTracking = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (_session is not null && _session.Screen.MouseTrackingEnabled && !bypassMouseTracking)
+        {
+            var button = props.PointerUpdateKind switch
+            {
+                PointerUpdateKind.LeftButtonPressed => 0,
+                PointerUpdateKind.MiddleButtonPressed => 1,
+                PointerUpdateKind.RightButtonPressed => 2,
+                _ => -1
+            };
+            if (button >= 0)
+            {
+                var cell = HitTestCell(point);
+                ClearSelection();
+                _isForwardingMouseDrag = true;
+                _forwardedMouseButton = button;
+                _lastForwardedMotionCell = cell;
+                SendMouseSequence(button | GetMouseModifierBits(e.KeyModifiers), cell.Row + 1, cell.Col + 1, isRelease: false);
                 e.Pointer.Capture(this);
-                InvalidateVisual();
                 e.Handled = true;
                 return;
             }
+        }
 
+        if (props.IsLeftButtonPressed)
+        {
             var cell = HitTestCell(point);
             _isSelecting = true;
             _selAnchor = cell;
@@ -400,6 +436,26 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
             return;
         }
 
+        if (_isForwardingMouseDrag && _session is not null)
+        {
+            if (_session.Screen.MouseButtonMotionTrackingEnabled && _forwardedMouseButton >= 0)
+            {
+                var cell = HitTestCell(point);
+                if (cell != _lastForwardedMotionCell)
+                {
+                    _lastForwardedMotionCell = cell;
+                    SendMouseSequence(
+                        (_forwardedMouseButton | 32) | GetMouseModifierBits(e.KeyModifiers),
+                        cell.Row + 1,
+                        cell.Col + 1,
+                        isRelease: false);
+                }
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         var hovered = HasScrollbar() && point.X >= Bounds.Width - ScrollbarHitWidth;
         if (hovered != _isScrollbarHovered)
         {
@@ -410,6 +466,19 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
 
         if (!_isSelecting)
         {
+            if (_session is not null &&
+                _session.Screen.MouseAnyMotionTrackingEnabled &&
+                !e.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
+                !hovered)
+            {
+                var cell = HitTestCell(point);
+                if (cell != _lastForwardedMotionCell)
+                {
+                    _lastForwardedMotionCell = cell;
+                    SendMouseSequence(35 | GetMouseModifierBits(e.KeyModifiers), cell.Row + 1, cell.Col + 1, isRelease: false);
+                }
+            }
+
             var newHoveredLink = hovered ? null : HitTestLink(point);
             if (!Equals(newHoveredLink, _hoveredLink))
             {
@@ -456,6 +525,23 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
             _isDraggingScrollbar = false;
             e.Pointer.Capture(null);
             InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        if (_isForwardingMouseDrag)
+        {
+            _isForwardingMouseDrag = false;
+            var btn = _forwardedMouseButton;
+            _forwardedMouseButton = -1;
+            _lastForwardedMotionCell = null;
+            e.Pointer.Capture(null);
+            if (_session is not null && btn >= 0)
+            {
+                var cell = HitTestCell(e.GetPosition(this));
+                SendMouseSequence(btn | GetMouseModifierBits(e.KeyModifiers), cell.Row + 1, cell.Col + 1, isRelease: true);
+            }
+
             e.Handled = true;
             return;
         }
@@ -600,33 +686,7 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
             }
 
             var count = Math.Clamp(Math.Abs(lines), 1, 5);
-            if (_session.Screen.SgrMouseMode)
-            {
-                var seq = $"\x1b[<{button};{col};{row}M";
-                var sb = new StringBuilder(seq.Length * count);
-                for (var i = 0; i < count; i++)
-                {
-                    sb.Append(seq);
-                }
-
-                _session.SendText(sb.ToString());
-            }
-            else if (col <= 223 && row <= 223)
-            {
-                var packet = new byte[6 * count];
-                for (var i = 0; i < count; i++)
-                {
-                    var offset = i * 6;
-                    packet[offset] = 0x1B;
-                    packet[offset + 1] = (byte)'[';
-                    packet[offset + 2] = (byte)'M';
-                    packet[offset + 3] = (byte)(32 + button);
-                    packet[offset + 4] = (byte)(32 + col);
-                    packet[offset + 5] = (byte)(32 + row);
-                }
-
-                _session.SendBytes(packet);
-            }
+            SendMouseSequence(button, row, col, isRelease: false, repeat: count);
 
             e.Handled = true;
             return;
@@ -950,11 +1010,43 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         }
 
         var text = _session.Screen.GetTextRange(sr, sc, er, ec, _scrollOffset);
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel?.Clipboard is not null && !string.IsNullOrEmpty(text))
+        await SetClipboardTextAsync(text);
+    }
+
+    private async Task SetClipboardTextAsync(string text)
+    {
+        if (string.IsNullOrEmpty(text))
         {
-            await topLevel.Clipboard.SetTextAsync(text);
+            return;
         }
+
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel?.Clipboard is not null)
+        {
+            try
+            {
+                await topLevel.Clipboard.SetTextAsync(text);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private void OnClipboardWriteRequested(object? sender, string text)
+    {
+        if (_disposed || string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed)
+            {
+                _ = SetClipboardTextAsync(text);
+            }
+        });
     }
 
     private async Task PasteFromClipboardAsync()
@@ -986,6 +1078,68 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         else
         {
             SendText(text);
+        }
+    }
+
+    private static int GetMouseModifierBits(KeyModifiers modifiers)
+    {
+        var bits = 0;
+        if (modifiers.HasFlag(KeyModifiers.Alt))
+        {
+            bits |= 8;
+        }
+        if (modifiers.HasFlag(KeyModifiers.Control))
+        {
+            bits |= 16;
+        }
+        return bits;
+    }
+
+    private void SendMouseSequence(int button, int row, int col, bool isRelease, int repeat = 1)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        col = Math.Max(1, col);
+        row = Math.Max(1, row);
+        var count = Math.Max(1, repeat);
+
+        if (_session.Screen.SgrMouseMode)
+        {
+            var final = isRelease ? 'm' : 'M';
+            var seq = $"\x1b[<{button};{col};{row}{final}";
+            if (count == 1)
+            {
+                _session.SendText(seq);
+                return;
+            }
+
+            var sb = new StringBuilder(seq.Length * count);
+            for (var i = 0; i < count; i++)
+            {
+                sb.Append(seq);
+            }
+
+            _session.SendText(sb.ToString());
+        }
+        else if (col <= 223 && row <= 223)
+        {
+            var cb = isRelease ? 3 : button;
+            var packet = new byte[6 * count];
+            for (var i = 0; i < count; i++)
+            {
+                var offset = i * 6;
+                packet[offset] = 0x1B;
+                packet[offset + 1] = (byte)'[';
+                packet[offset + 2] = (byte)'M';
+                packet[offset + 3] = (byte)(32 + cb);
+                packet[offset + 4] = (byte)(32 + col);
+                packet[offset + 5] = (byte)(32 + row);
+            }
+
+            _session.SendBytes(packet);
         }
     }
 
@@ -1263,6 +1417,7 @@ public sealed class TerminalViewControl : Control, ICustomHitTest, IDisposable
         if (_session is not null)
         {
             _session.ScreenChanged -= OnScreenChanged;
+            _session.ClipboardWriteRequested -= OnClipboardWriteRequested;
         }
 
         if (_uiSettings is not null)

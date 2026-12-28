@@ -66,12 +66,14 @@ public sealed class TerminalSession : IDisposable
 
     public event EventHandler? ScreenChanged;
     public event EventHandler<string>? TitleChanged;
+    public event EventHandler<string>? ClipboardWriteRequested;
     public event EventHandler<TerminalOutputLine>? OutputReceived;
     public event EventHandler<int?>? Exited;
 
     public TerminalSession()
     {
         Screen.TitleChanged += (_, title) => TitleChanged?.Invoke(this, title);
+        Screen.ClipboardWriteRequested += (_, text) => ClipboardWriteRequested?.Invoke(this, text);
     }
 
     public void Start(string? workingDirectory = null, string? shellOverride = null, int rows = 24, int cols = 80)
