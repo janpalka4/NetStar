@@ -19,14 +19,16 @@ public sealed class CSharpDocumentFormatter : IDocumentFormattingProvider
         ArgumentNullException.ThrowIfNull(document);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var formatted = Format(document.GetText(), options, cancellationToken);
+        var isFileBased = CSharpWorkspaceService.IsStandaloneFileBasedProgram(document.FilePath, solutionRoot: null);
+        var formatted = Format(document.GetText(), options, cancellationToken, isFileBased);
         return Task.FromResult(formatted);
     }
 
     public static string? Format(
         string source,
         FormattingOptions options,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool enableFileBasedProgram = false)
     {
         if (string.IsNullOrWhiteSpace(source))
         {
@@ -35,7 +37,7 @@ public sealed class CSharpDocumentFormatter : IDocumentFormattingProvider
 
         var tree = CSharpSyntaxTree.ParseText(
             source,
-            CSharpWorkspaceService.CreateParseOptions(),
+            CSharpWorkspaceService.CreateParseOptions(enableFileBasedProgram),
             cancellationToken: cancellationToken);
 
         var root = tree.GetRoot(cancellationToken);

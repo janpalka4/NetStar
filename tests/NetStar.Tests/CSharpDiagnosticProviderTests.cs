@@ -108,4 +108,112 @@ public sealed class CSharpDiagnosticProviderTests
         Assert.Equal(doc.Version, result.DocumentVersion);
         Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
     }
+
+    [Fact]
+    public async Task GetDiagnosticsAsync_ReportsCS9298_ForFileBasedDirectiveInsideProject()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"netstar-fbp-proj-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(tempRoot, "Demo.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>");
+            var csPath = Path.Combine(tempRoot, "Program.cs");
+            const string code = """
+                #:package MimeKit@4.15.1
+
+                Console.WriteLine("hello");
+                """;
+            await File.WriteAllTextAsync(csPath, code);
+
+            using var workspace = new CSharpWorkspaceService();
+            workspace.SyncProjectContext(tempRoot);
+            var provider = new CSharpDiagnosticProvider(workspace)
+            {
+                EnableSemanticDiagnostics = true
+            };
+
+            var doc = new TextDocument(code, csPath, "csharp");
+            var result = await provider.GetDiagnosticsAsync(doc, CancellationToken.None);
+
+            Assert.Contains(result.Diagnostics, d => d.Id == "CS9298" && d.Severity == DiagnosticSeverity.Error);
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task GetDiagnosticsAsync_AllowsStandaloneFileOutsideOpenSolution()
+    {
+        var solutionDir = Path.Combine(Path.GetTempPath(), $"netstar-fbp-sln-{Guid.NewGuid():N}");
+        var standaloneDir = Path.Combine(Path.GetTempPath(), $"netstar-fbp-standalone-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(solutionDir);
+        Directory.CreateDirectory(standaloneDir);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(solutionDir, "App.sln"), string.Empty);
+            var scriptPath = Path.Combine(standaloneDir, "script.cs");
+            const string code = """
+                #:package MimeKit@4.15.1
+
+                Console.WriteLine("hello");
+                """;
+            await File.WriteAllTextAsync(scriptPath, code);
+
+            using var workspace = new CSharpWorkspaceService();
+            workspace.SyncProjectContext(solutionDir);
+            var provider = new CSharpDiagnosticProvider(workspace)
+            {
+                EnableSemanticDiagnostics = true
+            };
+
+            var doc = new TextDocument(code, scriptPath, "csharp");
+            var result = await provider.GetDiagnosticsAsync(doc, CancellationToken.None);
+
+            Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        }
+        finally
+        {
+            Directory.Delete(solutionDir, recursive: true);
+            Directory.Delete(standaloneDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task GetDiagnosticsAsync_AllowsMultipleStandaloneTopLevelFilesSimultaneously()
+    {
+        var standaloneDir = Path.Combine(Path.GetTempPath(), $"netstar-fbp-multi-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(standaloneDir);
+        try
+        {
+            using var workspace = new CSharpWorkspaceService();
+            var provider = new CSharpDiagnosticProvider(workspace)
+            {
+                EnableSemanticDiagnostics = true
+            };
+
+            const string code1 = """
+                #:package MimeKit@4.15.1
+                Console.WriteLine("one");
+                """;
+            const string code2 = """
+                #:sdk Microsoft.NET.Sdk
+                Console.WriteLine("two");
+                """;
+
+            var doc1 = new TextDocument(code1, Path.Combine(standaloneDir, "one.cs"), "csharp");
+            var doc2 = new TextDocument(code2, Path.Combine(standaloneDir, "two.cs"), "csharp");
+
+            var res1 = await provider.GetDiagnosticsAsync(doc1, CancellationToken.None);
+            var res2 = await provider.GetDiagnosticsAsync(doc2, CancellationToken.None);
+
+            Assert.DoesNotContain(res1.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+            Assert.DoesNotContain(res2.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        }
+        finally
+        {
+            Directory.Delete(standaloneDir, recursive: true);
+        }
+    }
 }
