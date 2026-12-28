@@ -78,18 +78,19 @@ public sealed class CSharpWorkspaceService : IDisposable
 
     /// <summary>
     /// Returns <c>true</c> when <paramref name="filePath"/> is a standalone C# file
-    /// outside any project (<c>*.csproj</c>, <c>*.fsproj</c>, <c>*.vbproj</c>) or solution (<c>*.sln</c>, <c>*.slnx</c>).
+    /// outside any MSBuild project (<c>*.csproj</c>, <c>*.fsproj</c>, <c>*.vbproj</c>).
+    /// A <c>.sln</c>/<c>.slnx</c> file in a parent directory does not compile loose <c>.cs</c> files directly,
+    /// so standalone scripts placed alongside a solution are still treated as file-based apps.
     /// </summary>
     public static bool IsStandaloneFileBasedProgram(string? filePath, string? solutionRoot)
     {
-        var hasRootedFile = !string.IsNullOrWhiteSpace(filePath) && Path.IsPathRooted(filePath);
-        if (hasRootedFile)
+        if (!string.IsNullOrWhiteSpace(filePath) && Path.IsPathRooted(filePath))
         {
-            var fullFilePath = NormalizePath(filePath!);
+            var fullFilePath = NormalizePath(filePath);
             var dir = Path.GetDirectoryName(fullFilePath);
             while (!string.IsNullOrEmpty(dir))
             {
-                if (DirectoryHasProjectOrSolutionFile(dir))
+                if (DirectoryHasProjectFile(dir))
                 {
                     return false;
                 }
@@ -103,18 +104,11 @@ public sealed class CSharpWorkspaceService : IDisposable
                 dir = parent;
             }
 
-            if (!string.IsNullOrWhiteSpace(solutionRoot) &&
-                IsPathUnderDirectory(fullFilePath, solutionRoot) &&
-                DirectoryTreeHasProjectOrSolutionFile(solutionRoot))
-            {
-                return false;
-            }
-
             return true;
         }
 
         if (!string.IsNullOrWhiteSpace(solutionRoot) &&
-            DirectoryTreeHasProjectOrSolutionFile(solutionRoot))
+            ProjectAssetsReferenceLoader.EnumerateProjectFiles(solutionRoot).Any())
         {
             return false;
         }
@@ -122,7 +116,7 @@ public sealed class CSharpWorkspaceService : IDisposable
         return true;
     }
 
-    private static bool DirectoryHasProjectOrSolutionFile(string directory)
+    private static bool DirectoryHasProjectFile(string directory)
     {
         try
         {
@@ -133,7 +127,10 @@ public sealed class CSharpWorkspaceService : IDisposable
 
             foreach (var entry in Directory.EnumerateFiles(directory))
             {
-                if (IsProjectOrSolutionFileName(entry))
+                var ext = Path.GetExtension(entry);
+                if (ext.Equals(".csproj", StringComparison.OrdinalIgnoreCase)
+                    || ext.Equals(".fsproj", StringComparison.OrdinalIgnoreCase)
+                    || ext.Equals(".vbproj", StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
@@ -145,45 +142,6 @@ public sealed class CSharpWorkspaceService : IDisposable
         }
 
         return false;
-    }
-
-    private static bool DirectoryTreeHasProjectOrSolutionFile(string rootDirectory)
-    {
-        try
-        {
-            if (!Directory.Exists(rootDirectory))
-            {
-                return false;
-            }
-
-            if (DirectoryHasProjectOrSolutionFile(rootDirectory))
-            {
-                return true;
-            }
-
-            return ProjectAssetsReferenceLoader.EnumerateProjectFiles(rootDirectory).Any();
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool IsProjectOrSolutionFileName(string path)
-    {
-        var ext = Path.GetExtension(path);
-        return ext.Equals(".csproj", StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".sln", StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".slnx", StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".fsproj", StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".vbproj", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsPathUnderDirectory(string filePath, string directory)
-    {
-        var normalizedDir = NormalizePath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                            + Path.DirectorySeparatorChar;
-        return filePath.StartsWith(normalizedDir, StringComparison.OrdinalIgnoreCase);
     }
 
     public CSharpWorkspaceService()

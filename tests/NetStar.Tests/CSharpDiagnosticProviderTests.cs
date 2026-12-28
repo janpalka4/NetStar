@@ -181,6 +181,48 @@ public sealed class CSharpDiagnosticProviderTests
     }
 
     [Fact]
+    public async Task GetDiagnosticsAsync_AllowsStandaloneScriptAlongsideSolutionWithoutCsproj()
+    {
+        var repoRoot = Path.Combine(Path.GetTempPath(), $"netstar-fbp-repo-{Guid.NewGuid():N}");
+        var appDir = Path.Combine(repoRoot, "src", "App");
+        var scriptsDir = Path.Combine(repoRoot, "scripts");
+        Directory.CreateDirectory(appDir);
+        Directory.CreateDirectory(scriptsDir);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(repoRoot, "Repo.sln"), string.Empty);
+            await File.WriteAllTextAsync(Path.Combine(appDir, "App.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>");
+            var scriptPath = Path.Combine(scriptsDir, "GenTestDataA.cs");
+            const string code = """
+                #:package MimeKit@4.15.1
+
+                using System.Text;
+
+                var outDir = Path.Combine("testdata");
+                Directory.CreateDirectory(outDir);
+                var bytes = Encoding.ASCII.GetBytes("ok");
+                """;
+            await File.WriteAllTextAsync(scriptPath, code);
+
+            using var workspace = new CSharpWorkspaceService();
+            workspace.SyncProjectContext(repoRoot);
+            var provider = new CSharpDiagnosticProvider(workspace)
+            {
+                EnableSemanticDiagnostics = true
+            };
+
+            var doc = new TextDocument(code, scriptPath, "csharp");
+            var result = await provider.GetDiagnosticsAsync(doc, CancellationToken.None);
+
+            Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        }
+        finally
+        {
+            Directory.Delete(repoRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task GetDiagnosticsAsync_AllowsMultipleStandaloneTopLevelFilesSimultaneously()
     {
         var standaloneDir = Path.Combine(Path.GetTempPath(), $"netstar-fbp-multi-{Guid.NewGuid():N}");
