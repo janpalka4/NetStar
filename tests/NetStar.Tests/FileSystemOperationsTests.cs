@@ -91,4 +91,27 @@ public sealed class FileSystemOperationsTests : IDisposable
 
         Assert.Throws<IOException>(() => FileSystemOperations.CopyOrMove(dir, child, move: false));
     }
+
+    [Fact]
+    public void TryRemapPath_RemapsExactFileAndDirectoryDescendantsOnly()
+    {
+        var oldFile = Path.Combine(_tempRoot, "TestData");
+        var newFile = Path.Combine(_tempRoot, "TestData.cs");
+        var sibling = Path.Combine(_tempRoot, "TestData2");
+
+        Assert.True(FileSystemOperations.TryRemapPath(oldFile, oldFile, newFile, out var remappedFile));
+        Assert.Equal(Path.GetFullPath(newFile), remappedFile);
+
+        Assert.False(FileSystemOperations.TryRemapPath(sibling, oldFile, newFile, out _));
+
+        var oldDir = Path.Combine(_tempRoot, "OldDir");
+        var newDir = Path.Combine(_tempRoot, "NewDir");
+        var nestedFile = Path.Combine(oldDir, "Sub", "Item.cs");
+
+        Assert.True(FileSystemOperations.TryRemapPath(nestedFile, oldDir, newDir, out var remappedNested));
+        Assert.Equal(Path.GetFullPath(Path.Combine(newDir, "Sub", "Item.cs")), remappedNested);
+
+        var siblingDirFile = Path.Combine(_tempRoot, "OldDir2", "Item.cs");
+        Assert.False(FileSystemOperations.TryRemapPath(siblingDirFile, oldDir, newDir, out _));
+    }
 }

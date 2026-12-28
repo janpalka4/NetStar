@@ -9,6 +9,12 @@ public sealed record TextDocumentChangedEventArgs(
     int RemovedLength,
     int InsertedLength);
 
+public sealed record TextDocumentMetadataChangedEventArgs(
+    string OldFilePath,
+    string NewFilePath,
+    string OldLanguageId,
+    string NewLanguageId);
+
 public sealed class TextDocument : IDocument
 {
     private const int MaxUndoEntries = 500;
@@ -43,8 +49,26 @@ public sealed class TextDocument : IDocument
 
     public void SetFilePath(string filePath)
     {
-        FilePath = filePath ?? string.Empty;
-        LanguageId = DetectLanguageId(FilePath, GetText(0, Math.Min(Length, 2048)));
+        ApplyFilePath(filePath ?? string.Empty);
+    }
+
+    private void ApplyFilePath(string filePath)
+    {
+        var oldPath = FilePath;
+        var oldLanguageId = LanguageId;
+        var newPath = filePath ?? string.Empty;
+        var newLanguageId = DetectLanguageId(newPath, GetText(0, Math.Min(Length, 2048)));
+
+        FilePath = newPath;
+        LanguageId = newLanguageId;
+
+        if (!string.Equals(oldPath, newPath, StringComparison.Ordinal) ||
+            !string.Equals(oldLanguageId, newLanguageId, StringComparison.Ordinal))
+        {
+            FilePathChanged?.Invoke(
+                this,
+                new TextDocumentMetadataChangedEventArgs(oldPath, newPath, oldLanguageId, newLanguageId));
+        }
     }
     public string LanguageId { get; set; }
     public int Version => _version;
@@ -56,6 +80,7 @@ public sealed class TextDocument : IDocument
     public string LineEnding { get; }
 
     public event EventHandler<TextDocumentChangedEventArgs>? ContentChanged;
+    public event EventHandler<TextDocumentMetadataChangedEventArgs>? FilePathChanged;
 
     public TextDocument(
         string? initialText = null,
@@ -95,9 +120,8 @@ public sealed class TextDocument : IDocument
         }
 
         await File.WriteAllTextAsync(path, GetText(), Encoding.UTF8, cancellationToken);
-        FilePath = path;
-        LanguageId = DetectLanguageId(path, GetText(0, Math.Min(Length, 2048)));
         _savedVersion = _version;
+        ApplyFilePath(path);
     }
 
     public string GetText() => _buffer.GetText();

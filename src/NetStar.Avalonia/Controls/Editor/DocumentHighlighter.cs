@@ -51,6 +51,7 @@ public sealed class DocumentHighlighter : IDisposable
         if (_document is not null)
         {
             _document.ContentChanged -= OnDocumentContentChanged;
+            _document.FilePathChanged -= OnDocumentFilePathChanged;
         }
 
         CancelPendingSemanticAnalysis();
@@ -62,9 +63,30 @@ public sealed class DocumentHighlighter : IDisposable
         if (_document is not null)
         {
             _document.ContentChanged += OnDocumentContentChanged;
+            _document.FilePathChanged += OnDocumentFilePathChanged;
         }
 
         ResolveProviderAndRefresh();
+    }
+
+    private void OnDocumentFilePathChanged(object? sender, TextDocumentMetadataChangedEventArgs e)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed || _document is null || !ReferenceEquals(sender, _document))
+            {
+                return;
+            }
+
+            CancelPendingSemanticAnalysis();
+            _lastSemanticSpans = [];
+            _lastInlayHints = [];
+            _lastDiagnostics = [];
+            _editor.SetHighlightSpans(_document.Version, []);
+            _editor.SetInlayHints(_document.Version, []);
+            _editor.SetDiagnostics(_document.Version, []);
+            ResolveProviderAndRefresh();
+        });
     }
 
     private void OnProviderRegistered(object? sender, ILanguageProvider provider)
@@ -407,6 +429,7 @@ public sealed class DocumentHighlighter : IDisposable
         if (_document is not null)
         {
             _document.ContentChanged -= OnDocumentContentChanged;
+            _document.FilePathChanged -= OnDocumentFilePathChanged;
             _document = null;
         }
 

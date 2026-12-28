@@ -360,6 +360,24 @@ public sealed class DockLayoutService
         LayoutChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    public bool UpdatePanelTitle(string panelId, string newTitle, bool persist = false)
+    {
+        if (!_panels.TryGetValue(panelId, out var panel) ||
+            string.Equals(panel.Title, newTitle, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        _panels[panelId] = panel with { Title = newTitle };
+        if (persist)
+        {
+            Save();
+        }
+
+        LayoutChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
     public bool SetPanelVisible(string panelId, bool isVisible, bool persist = true)
     {
         if (!_panels.TryGetValue(panelId, out var panel) || panel.IsVisible == isVisible)

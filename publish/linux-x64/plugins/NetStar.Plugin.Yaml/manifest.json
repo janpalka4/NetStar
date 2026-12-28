@@ -1,6 +1,0 @@
-{
-  "id": "netstar.plugin.yaml",
-  "name": "YAML Format Support",
-  "version": "0.1.0",
-  "entryAssembly": "NetStar.Plugin.Yaml.dll"
-}

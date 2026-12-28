@@ -34,6 +34,7 @@ public partial class SolutionExplorerControl : UserControl
 
     public event EventHandler<ExplorerNode>? FileOpened;
     public event EventHandler<string>? PathDeleted;
+    public event EventHandler<(string OldPath, string NewPath)>? PathRenamed;
     public event EventHandler<(string OldPath, string NewPath)>? FileMoved;
 
     public SolutionExplorerControl()
@@ -740,7 +741,8 @@ public partial class SolutionExplorerControl : UserControl
 
         try
         {
-            FileSystemOperations.Rename(vm.FullPath, newName);
+            var renamedPath = FileSystemOperations.Rename(vm.FullPath, newName);
+            PathRenamed?.Invoke(this, (vm.FullPath, renamedPath));
             var parentDir = Path.GetDirectoryName(vm.FullPath);
             if (!string.IsNullOrWhiteSpace(parentDir) && FindNodeByPath(_roots, parentDir) is { } parentNode)
             {

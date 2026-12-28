@@ -191,6 +191,23 @@ public sealed class DockLayoutServiceTests : IDisposable
         Assert.NotNull(FindLeafContaining(service.RootNode, DockLayoutService.WorkspacePanelId));
     }
 
+    [Fact]
+    public void UpdatePanelTitle_UpdatesTitleAndRaisesLayoutChanged()
+    {
+        var service = new DockLayoutService(_storagePath);
+        service.AddOrMovePanel("doc:1", "TestData", DockZone.Right, persist: false);
+
+        var changedCount = 0;
+        service.LayoutChanged += (_, _) => changedCount++;
+
+        Assert.True(service.UpdatePanelTitle("doc:1", "TestData.cs", persist: false));
+        Assert.Equal("TestData.cs", service.GetPanel("doc:1")?.Title);
+        Assert.Equal(1, changedCount);
+
+        Assert.False(service.UpdatePanelTitle("doc:1", "TestData.cs", persist: false));
+        Assert.Equal(1, changedCount);
+    }
+
     private static DockLeafNode? FindLeafContaining(DockNode? node, string panelId) => node switch
     {
         DockLeafNode leaf => leaf.PanelIds.Contains(panelId, StringComparer.OrdinalIgnoreCase) ? leaf : null,

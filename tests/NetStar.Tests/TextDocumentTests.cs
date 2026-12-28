@@ -89,6 +89,63 @@ public sealed class TextDocumentTests : IDisposable
         Assert.False(doc.IsDirty);
     }
 
+    [Fact]
+    public async Task SetFilePath_AfterRename_UpdatesDisplayNameLanguageIdRaisesEventAndSavesToNewPath()
+    {
+        var oldPath = Path.Combine(_tempDir, "TestData");
+        var newPath = Path.Combine(_tempDir, "TestData.cs");
+        await File.WriteAllTextAsync(oldPath, "public class TestData {}");
+
+        var doc = await TextDocument.LoadFromFileAsync(oldPath);
+        Assert.Equal("TestData", doc.DisplayName);
+        Assert.Equal("plaintext", doc.LanguageId);
+
+        TextDocumentMetadataChangedEventArgs? captured = null;
+        doc.FilePathChanged += (_, args) => captured = args;
+
+        File.Move(oldPath, newPath);
+        doc.Insert(doc.Length, "\n// updated");
+        doc.SetFilePath(newPath);
+
+        Assert.Equal(newPath, doc.FilePath);
+        Assert.Equal("TestData.cs", doc.DisplayName);
+        Assert.Equal("csharp", doc.LanguageId);
+        Assert.True(doc.IsDirty);
+        Assert.NotNull(captured);
+        Assert.Equal(oldPath, captured.OldFilePath);
+        Assert.Equal(newPath, captured.NewFilePath);
+        Assert.Equal("plaintext", captured.OldLanguageId);
+        Assert.Equal("csharp", captured.NewLanguageId);
+
+        await doc.SaveAsync();
+
+        Assert.False(File.Exists(oldPath));
+        Assert.True(File.Exists(newPath));
+        Assert.Equal("public class TestData {}\n// updated", await File.ReadAllTextAsync(newPath));
+        Assert.False(doc.IsDirty);
+    }
+
+    [Fact]
+    public async Task SaveAsync_WithNewTargetPath_RaisesFilePathChangedAndUpdatesLanguageId()
+    {
+        var newPath = Path.Combine(_tempDir, "SavedAs.cs");
+        var doc = new TextDocument("class SavedAs {}");
+        Assert.Equal("plaintext", doc.LanguageId);
+
+        TextDocumentMetadataChangedEventArgs? captured = null;
+        doc.FilePathChanged += (_, args) => captured = args;
+
+        await doc.SaveAsync(newPath);
+
+        Assert.NotNull(captured);
+        Assert.Equal(string.Empty, captured.OldFilePath);
+        Assert.Equal(newPath, captured.NewFilePath);
+        Assert.Equal("plaintext", captured.OldLanguageId);
+        Assert.Equal("csharp", captured.NewLanguageId);
+        Assert.Equal("csharp", doc.LanguageId);
+        Assert.Equal("SavedAs.cs", doc.DisplayName);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))
