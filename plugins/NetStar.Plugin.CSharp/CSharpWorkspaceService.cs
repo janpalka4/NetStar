@@ -502,32 +502,7 @@ public sealed class CSharpWorkspaceService : IDisposable
             var stubsSource = string.IsNullOrWhiteSpace(solutionRoot)
                 ? string.Empty
                 : BuildRazorComponentStubs(solutionRoot);
-
-            if (string.IsNullOrWhiteSpace(stubsSource))
-            {
-                if (_razorStubsDocumentId is not null)
-                {
-                    _workspace.TryApplyChanges(_workspace.CurrentSolution.RemoveDocument(_razorStubsDocumentId));
-                    _razorStubsDocumentId = null;
-                }
-            }
-            else if (_razorStubsDocumentId is null)
-            {
-                _razorStubsDocumentId = DocumentId.CreateNewId(_projectId, debugName: "__NetStarRazorStubs.g.cs");
-                var stubInfo = DocumentInfo.Create(
-                    _razorStubsDocumentId,
-                    name: "__NetStarRazorStubs.g.cs",
-                    loader: TextLoader.From(TextAndVersion.Create(
-                        SourceText.From(stubsSource),
-                        VersionStamp.Create())));
-                _workspace.TryApplyChanges(_workspace.CurrentSolution.AddDocument(stubInfo));
-            }
-            else
-            {
-                _workspace.TryApplyChanges(_workspace.CurrentSolution.WithDocumentText(
-                    _razorStubsDocumentId,
-                    SourceText.From(stubsSource)));
-            }
+            SyncGeneratedStubDocument(ref _razorStubsDocumentId, "__NetStarRazorStubs.g.cs", stubsSource);
 
             // Synthesize partial class stubs for .axaml / .xaml code-behind files so Roslyn
             // resolves InitializeComponent() and x:Name / Name fields in files like MainWindow.axaml.cs.
@@ -535,32 +510,41 @@ public sealed class CSharpWorkspaceService : IDisposable
             var xamlStubsSource = string.IsNullOrWhiteSpace(solutionRoot)
                 ? string.Empty
                 : XamlCodeBehindStubGenerator.BuildStubsForSolution(solutionRoot, compilation);
+            SyncGeneratedStubDocument(ref _xamlStubsDocumentId, "__NetStarXamlStubs.g.cs", xamlStubsSource);
+        }
+    }
 
-            if (string.IsNullOrWhiteSpace(xamlStubsSource))
+    private void SyncGeneratedStubDocument(ref DocumentId? stubDocumentId, string documentName, string source)
+    {
+        if (stubDocumentId is not null && !_workspace.CurrentSolution.ContainsDocument(stubDocumentId))
+        {
+            stubDocumentId = null;
+        }
+
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            if (stubDocumentId is not null)
             {
-                if (_xamlStubsDocumentId is not null)
-                {
-                    _workspace.TryApplyChanges(_workspace.CurrentSolution.RemoveDocument(_xamlStubsDocumentId));
-                    _xamlStubsDocumentId = null;
-                }
+                _workspace.TryApplyChanges(_workspace.CurrentSolution.RemoveDocument(stubDocumentId));
+                stubDocumentId = null;
             }
-            else if (_xamlStubsDocumentId is null)
-            {
-                _xamlStubsDocumentId = DocumentId.CreateNewId(_projectId, debugName: "__NetStarXamlStubs.g.cs");
-                var xamlStubInfo = DocumentInfo.Create(
-                    _xamlStubsDocumentId,
-                    name: "__NetStarXamlStubs.g.cs",
-                    loader: TextLoader.From(TextAndVersion.Create(
-                        SourceText.From(xamlStubsSource),
-                        VersionStamp.Create())));
-                _workspace.TryApplyChanges(_workspace.CurrentSolution.AddDocument(xamlStubInfo));
-            }
-            else
-            {
-                _workspace.TryApplyChanges(_workspace.CurrentSolution.WithDocumentText(
-                    _xamlStubsDocumentId,
-                    SourceText.From(xamlStubsSource)));
-            }
+        }
+        else if (stubDocumentId is null)
+        {
+            stubDocumentId = DocumentId.CreateNewId(_projectId, debugName: documentName);
+            var stubInfo = DocumentInfo.Create(
+                stubDocumentId,
+                name: documentName,
+                loader: TextLoader.From(TextAndVersion.Create(
+                    SourceText.From(source),
+                    VersionStamp.Create())));
+            _workspace.TryApplyChanges(_workspace.CurrentSolution.AddDocument(stubInfo));
+        }
+        else
+        {
+            _workspace.TryApplyChanges(_workspace.CurrentSolution.WithDocumentText(
+                stubDocumentId,
+                SourceText.From(source)));
         }
     }
 
@@ -840,6 +824,8 @@ public sealed class CSharpWorkspaceService : IDisposable
             }
 
             _fileBasedProjectByDocument.Clear();
+            _razorStubsDocumentId = null;
+            _xamlStubsDocumentId = null;
             _workspace.TryApplyChanges(solution);
 
             _documentsById.Clear();
