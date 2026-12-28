@@ -49,6 +49,13 @@ public sealed class CSharpSyntaxHighlighter : ISyntaxHighlightProvider
         {
             var c = text[i];
 
+            // .NET 10+ file-based app directive (#:package, #:sdk, #:property, #:project)
+            if (c == '#' && i + 1 < length && text[i + 1] == ':' && IsStartOfLine(text, i))
+            {
+                i = ReadFileBasedDirective(text, i, spans);
+                continue;
+            }
+
             // Jednořádkový komentář (// ... nebo /// ...)
             if (c == '/' && i + 1 < length && text[i + 1] == '/')
             {
@@ -220,6 +227,77 @@ public sealed class CSharpSyntaxHighlighter : ISyntaxHighlightProvider
         }
 
         return spans;
+    }
+
+    private static bool IsStartOfLine(string text, int index)
+    {
+        for (var j = index - 1; j >= 0; j--)
+        {
+            var ch = text[j];
+            if (ch is '\n' or '\r')
+            {
+                return true;
+            }
+
+            if (ch is not ' ' and not '\t')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    internal static void AddFileBasedDirectiveSpans(string directiveText, int baseOffset, List<HighlightSpan> spans)
+    {
+        if (string.IsNullOrEmpty(directiveText) || !directiveText.StartsWith("#:", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var temp = new List<HighlightSpan>(2);
+        ReadFileBasedDirective(directiveText, 0, temp);
+        foreach (var span in temp)
+        {
+            spans.Add(new HighlightSpan(baseOffset + span.Start, span.Length, span.Classification));
+        }
+    }
+
+    private static int ReadFileBasedDirective(string text, int start, List<HighlightSpan> spans)
+    {
+        var i = start + 2; // skip "#:"
+        var length = text.Length;
+
+        while (i < length && (char.IsLetterOrDigit(text[i]) || text[i] is '_' or '-'))
+        {
+            i++;
+        }
+
+        spans.Add(new HighlightSpan(start, i - start, HighlightClassifications.Keyword));
+
+        while (i < length && text[i] is ' ' or '\t')
+        {
+            i++;
+        }
+
+        var argStart = i;
+        while (i < length && text[i] is not '\n' and not '\r')
+        {
+            i++;
+        }
+
+        var argEnd = i;
+        while (argEnd > argStart && text[argEnd - 1] is ' ' or '\t')
+        {
+            argEnd--;
+        }
+
+        if (argEnd > argStart)
+        {
+            spans.Add(new HighlightSpan(argStart, argEnd - argStart, HighlightClassifications.String));
+        }
+
+        return i;
     }
 
     private static bool TryReadVerbatimStringPrefix(string text, int index, out int prefixLength)

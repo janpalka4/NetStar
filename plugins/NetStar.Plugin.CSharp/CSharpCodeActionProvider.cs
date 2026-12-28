@@ -228,7 +228,7 @@ public sealed class CSharpCodeActionProvider : ICodeActionProvider
             }
             else
             {
-                r = CSharpSyntaxTree.ParseText(fileText, new CSharpParseOptions(LanguageVersion.Latest), cancellationToken: cancellationToken).GetRoot(cancellationToken);
+                r = CSharpSyntaxTree.ParseText(fileText, CSharpWorkspaceService.CreateParseOptions(), cancellationToken: cancellationToken).GetRoot(cancellationToken);
             }
 
             if (r is null)

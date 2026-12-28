@@ -57,4 +57,55 @@ public sealed class CSharpDiagnosticProviderTests
         Assert.Equal(doc.Version, result.DocumentVersion);
         Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
     }
+
+    [Theory]
+    [InlineData("#:package MimeKit@4.15.1")]
+    [InlineData("#:sdk Microsoft.NET.Sdk.Web")]
+    [InlineData("#:property PublishAot=false")]
+    [InlineData("#:project ../Shared/Shared.csproj")]
+    public async Task GetDiagnosticsAsync_AllowsFileBasedAppDirectives(string directive)
+    {
+        using var workspace = new CSharpWorkspaceService();
+        var provider = new CSharpDiagnosticProvider(workspace)
+        {
+            EnableSemanticDiagnostics = true
+        };
+
+        var code = $"""
+            {directive}
+
+            Console.WriteLine("hello");
+            """;
+
+        var doc = new TextDocument(code, "app.cs", "csharp");
+        var result = await provider.GetDiagnosticsAsync(doc, CancellationToken.None);
+
+        Assert.Equal(doc.Version, result.DocumentVersion);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public async Task GetDiagnosticsAsync_AllowsMultipleFileBasedAppDirectivesTogether()
+    {
+        using var workspace = new CSharpWorkspaceService();
+        var provider = new CSharpDiagnosticProvider(workspace)
+        {
+            EnableSemanticDiagnostics = true
+        };
+
+        const string code = """
+            #:sdk Microsoft.NET.Sdk.Web
+            #:package MimeKit@4.15.1
+            #:property PublishAot=false
+            #:project ../Shared/Shared.csproj
+
+            Console.WriteLine("hello");
+            """;
+
+        var doc = new TextDocument(code, "app.cs", "csharp");
+        var result = await provider.GetDiagnosticsAsync(doc, CancellationToken.None);
+
+        Assert.Equal(doc.Version, result.DocumentVersion);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+    }
 }

@@ -59,6 +59,10 @@ public sealed class CSharpWorkspaceService : IDisposable
         global using Microsoft.Extensions.Logging;
         """;
 
+    public static CSharpParseOptions CreateParseOptions() =>
+        new CSharpParseOptions(LanguageVersion.Latest)
+            .WithFeatures([new KeyValuePair<string, string>("FileBasedProgram", "true")]);
+
     public CSharpWorkspaceService()
     {
         _projectId = ProjectId.CreateNewId("NetStar.CSharp.Analysis");
@@ -77,7 +81,7 @@ public sealed class CSharpWorkspaceService : IDisposable
             name: "NetStar.CSharp.Analysis",
             assemblyName: "NetStar.CSharp.Analysis",
             language: LanguageNames.CSharp,
-            parseOptions: new CSharpParseOptions(LanguageVersion.Latest),
+            parseOptions: CreateParseOptions(),
             compilationOptions: new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable),

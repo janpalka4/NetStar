@@ -66,6 +66,62 @@ public sealed class CSharpHighlightingTests
         Assert.StartsWith("\"\"\"", TextOf(code, stringSpans[1]));
     }
 
+    [Theory]
+    [InlineData("#:package MimeKit@4.15.1", "#:package", "MimeKit@4.15.1")]
+    [InlineData("#:sdk Microsoft.NET.Sdk.Web", "#:sdk", "Microsoft.NET.Sdk.Web")]
+    [InlineData("#:property PublishAot=false", "#:property", "PublishAot=false")]
+    [InlineData("#:project ../Shared/Shared.csproj", "#:project", "../Shared/Shared.csproj")]
+    public void SyntaxHighlighter_HighlightsFileBasedAppDirectives(
+        string code,
+        string expectedDirective,
+        string expectedArgument)
+    {
+        var spans = CSharpSyntaxHighlighter.Tokenize(code);
+
+        Assert.Contains(spans, s => s.Classification == HighlightClassifications.Keyword && TextOf(code, s) == expectedDirective);
+        Assert.Contains(spans, s => s.Classification == HighlightClassifications.String && TextOf(code, s) == expectedArgument);
+        Assert.DoesNotContain(spans, s => s.Classification == HighlightClassifications.Number);
+    }
+
+    [Fact]
+    public async Task RoslynHighlighter_HighlightsFileBasedAppDirectives()
+    {
+        const string code = """
+            #:package MimeKit@4.15.1
+            #:sdk Microsoft.NET.Sdk.Web
+            #:property PublishAot=false
+            #:project ../Shared/Shared.csproj
+
+            Console.WriteLine("ok");
+            """;
+
+        using var workspace = new CSharpWorkspaceService();
+        var provider = new CSharpSemanticHighlightProvider(workspace);
+        var doc = new TextDocument(code, "app.cs", "csharp");
+
+        var result = await provider.GetHighlightsAsync(doc, CancellationToken.None);
+
+        Assert.Contains(result.Spans, s => s.Classification == HighlightClassifications.Keyword && TextOf(code, s) == "#:package");
+        Assert.Contains(result.Spans, s => s.Classification == HighlightClassifications.String && TextOf(code, s) == "MimeKit@4.15.1");
+        Assert.Contains(result.Spans, s => s.Classification == HighlightClassifications.Keyword && TextOf(code, s) == "#:sdk");
+        Assert.Contains(result.Spans, s => s.Classification == HighlightClassifications.String && TextOf(code, s) == "Microsoft.NET.Sdk.Web");
+        Assert.Contains(result.Spans, s => s.Classification == HighlightClassifications.Keyword && TextOf(code, s) == "#:property");
+        Assert.Contains(result.Spans, s => s.Classification == HighlightClassifications.String && TextOf(code, s) == "PublishAot=false");
+        Assert.Contains(result.Spans, s => s.Classification == HighlightClassifications.Keyword && TextOf(code, s) == "#:project");
+        Assert.Contains(result.Spans, s => s.Classification == HighlightClassifications.String && TextOf(code, s) == "../Shared/Shared.csproj");
+        Assert.DoesNotContain(result.Spans, s => s.Classification == HighlightClassifications.Number);
+    }
+
+    [Fact]
+    public void SyntaxHighlighter_DoesNotTreatMidLineHashColonAsDirective()
+    {
+        const string code = "var s = \"#:package Foo@1.0.0\";";
+        var spans = CSharpSyntaxHighlighter.Tokenize(code);
+
+        Assert.Contains(spans, s => s.Classification == HighlightClassifications.String && TextOf(code, s) == "\"#:package Foo@1.0.0\"");
+        Assert.DoesNotContain(spans, s => s.Classification == HighlightClassifications.Keyword && TextOf(code, s) == "#:package");
+    }
+
     [Fact]
     public async Task RoslynHighlighter_DefaultMode_HighlightsOnlyCommonTokens()
     {

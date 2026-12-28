@@ -38,8 +38,8 @@ The `NetStar.Plugin.CSharp` plugin provides two-layer syntax highlighting for `.
 
 | Class | Purpose |
 | --- | --- |
-| `CSharpSyntaxHighlighter` | Fast lexer (Layer 0) without Roslyn for immediate highlighting of keywords, strings, chars, numbers, and comments. |
-| `CSharpWorkspaceService` | Manages the Roslyn `AdhocWorkspace`, loads BCL references from `TRUSTED_PLATFORM_ASSEMBLIES`, and syncs disk files and open documents by ID/path and version. |
+| `CSharpSyntaxHighlighter` | Fast lexer (Layer 0) without Roslyn for immediate highlighting of keywords, strings, chars, numbers, comments, and .NET 10+ file-based app directives (`#:package`, `#:sdk`, `#:property`, `#:project`). |
+| `CSharpWorkspaceService` | Manages the Roslyn `AdhocWorkspace` (configured with the `FileBasedProgram` parse feature via `CreateParseOptions()` so `#:` directives are parsed without false-positive errors), loads BCL references from `TRUSTED_PLATFORM_ASSEMBLIES`, and syncs disk files and open documents by ID/path and version. |
 | `CSharpAnalysisCache` | Disk cache at `.ns/cache/netstar.plugin.csharp/manifest.json`. Uses `XxHash64` for both the **Solution Fingerprint** (full reset when `.sln`/`.csproj`/props/assets/Roslyn version change) and incremental per-file invalidation. |
 | `CSharpSolutionAnalyzer` | Asynchronously analyzes `.cs` files in the solution, reports progress to `IBackgroundTaskService` (task `netstar.plugin.csharp.analysis`), persists cache, and upon completion enables `EnableSemanticClassification` and `EnableSemanticDiagnostics` and raises `HighlightsInvalidated`. |
 | `CSharpSemanticHighlightProvider` | Roslyn provider (Layer 1). Highlights common tokens during initialization; after solution analysis completes, classifies types (`syntax.type`) and methods/constructors/local functions/calls (`syntax.method`). |

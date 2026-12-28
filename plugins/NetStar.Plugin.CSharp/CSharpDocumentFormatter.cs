@@ -35,7 +35,7 @@ public sealed class CSharpDocumentFormatter : IDocumentFormattingProvider
 
         var tree = CSharpSyntaxTree.ParseText(
             source,
-            new CSharpParseOptions(LanguageVersion.Latest),
+            CSharpWorkspaceService.CreateParseOptions(),
             cancellationToken: cancellationToken);
 
         var root = tree.GetRoot(cancellationToken);
