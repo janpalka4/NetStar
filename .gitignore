@@ -50,6 +50,7 @@ TestResult.xml
 TestResults/
 [Tt]est[Rr]esult*/
 [Bb]uild[Ll]og.*
+[Pp]ublish/*
 project.lock.json
 project.fragment.lock.json
 *.nuget.props
