@@ -257,7 +257,12 @@ public partial class MainWindow : Window
 
         _explorerControl.Initialize(explorerService, themeService, languageProviders);
         _explorerControl.PathDeleted += (_, deletedPath) => CloseDocumentsUnderPath(deletedPath);
-        _explorerControl.FileMoved += async (_, move) => await HandleFileMovedNamespaceSyncAsync(move.OldPath, move.NewPath);
+        _explorerControl.PathRenamed += (_, rename) => RenameOpenDocumentsUnderPath(rename.OldPath, rename.NewPath);
+        _explorerControl.FileMoved += async (_, move) =>
+        {
+            RenameOpenDocumentsUnderPath(move.OldPath, move.NewPath);
+            await HandleFileMovedNamespaceSyncAsync(move.OldPath, move.NewPath);
+        };
         _terminalControl.Initialize(uiSettings, themeService);
         _explorerControl.FileOpened += async (_, node) =>
         {
@@ -1411,18 +1416,32 @@ public partial class MainWindow : Window
 
         var changedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var deletedPaths = new List<string>();
+        var renamedPaths = new List<(string OldPath, string NewPath)>();
         foreach (var change in e.Changes)
         {
             if (change.Kind == WorkspaceFileChangeKind.Deleted)
             {
                 deletedPaths.Add(change.FullPath);
             }
+            else if (change.Kind == WorkspaceFileChangeKind.Renamed)
+            {
+                if (!string.IsNullOrWhiteSpace(change.OldFullPath))
+                {
+                    renamedPaths.Add((change.OldFullPath, change.FullPath));
+                }
+
+                changedPaths.Add(Path.GetFullPath(change.FullPath));
+            }
             else if (change.Kind is WorkspaceFileChangeKind.Changed
-                     or WorkspaceFileChangeKind.Created
-                     or WorkspaceFileChangeKind.Renamed)
+                     or WorkspaceFileChangeKind.Created)
             {
                 changedPaths.Add(Path.GetFullPath(change.FullPath));
             }
+        }
+
+        foreach (var (oldPath, newPath) in renamedPaths)
+        {
+            RenameOpenDocumentsUnderPath(oldPath, newPath);
         }
 
         foreach (var deletedPath in deletedPaths)
@@ -2249,6 +2268,40 @@ public partial class MainWindow : Window
         }
 
         base.OnClosing(e);
+    }
+
+    private void RenameOpenDocumentsUnderPath(string oldPath, string newPath)
+    {
+        if (string.IsNullOrWhiteSpace(oldPath) || string.IsNullOrWhiteSpace(newPath))
+        {
+            return;
+        }
+
+        var updatedOpenTab = false;
+        foreach (var doc in _editorHost.OpenDocuments.ToList())
+        {
+            if (FileSystemOperations.TryRemapPath(doc.FilePath, oldPath, newPath, out var remappedPath) &&
+                !string.Equals(doc.FilePath, remappedPath, StringComparison.Ordinal))
+            {
+                doc.SetFilePath(remappedPath);
+                updatedOpenTab = true;
+            }
+        }
+
+        foreach (var (panelId, doc) in _dockedDocuments.ToList())
+        {
+            if (FileSystemOperations.TryRemapPath(doc.FilePath, oldPath, newPath, out var remappedPath) &&
+                !string.Equals(doc.FilePath, remappedPath, StringComparison.Ordinal))
+            {
+                doc.SetFilePath(remappedPath);
+                _dockLayout?.UpdatePanelTitle(panelId, doc.DisplayName);
+            }
+        }
+
+        if (updatedOpenTab)
+        {
+            _editorHost.RefreshOpenDocumentTabs();
+        }
     }
 
     private void CloseDocumentsUnderPath(string deletedPath)

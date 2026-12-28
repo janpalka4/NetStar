@@ -95,6 +95,53 @@ public static class FileSystemOperations
         return destination;
     }
 
+    public static bool TryRemapPath(
+        string? candidatePath,
+        string oldPath,
+        string newPath,
+        out string remappedPath)
+    {
+        remappedPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(candidatePath) ||
+            string.IsNullOrWhiteSpace(oldPath) ||
+            string.IsNullOrWhiteSpace(newPath))
+        {
+            return false;
+        }
+
+        string normalizedCandidate;
+        string normalizedOld;
+        string normalizedNew;
+        try
+        {
+            normalizedCandidate = Path.GetFullPath(candidatePath);
+            normalizedOld = Path.GetFullPath(oldPath)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            normalizedNew = Path.GetFullPath(newPath)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (string.Equals(normalizedCandidate, normalizedOld, StringComparison.OrdinalIgnoreCase))
+        {
+            remappedPath = normalizedNew;
+            return true;
+        }
+
+        var oldPrefix = normalizedOld + Path.DirectorySeparatorChar;
+        if (normalizedCandidate.StartsWith(oldPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var relative = normalizedCandidate[oldPrefix.Length..];
+            remappedPath = Path.Combine(normalizedNew, relative);
+            return true;
+        }
+
+        return false;
+    }
+
     public static void Delete(string fullPath)
     {
         if (Directory.Exists(fullPath))

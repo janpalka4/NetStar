@@ -381,14 +381,14 @@ public partial class EditorHostControl : UserControl
         {
             var placeholder = new TextDocument(string.Empty, filePath);
             _viewerKinds[placeholder] = kind;
-            _openDocuments.Add(placeholder);
+            TrackDocument(placeholder);
             ActivateDocument(placeholder);
             StatusMessage?.Invoke(this, $"Opened {placeholder.DisplayName} ({kind})");
             return;
         }
 
         var document = await TextDocument.LoadFromFileAsync(filePath, cancellationToken);
-        _openDocuments.Add(document);
+        TrackDocument(document);
         ActivateDocument(document);
         StatusMessage?.Invoke(this, Loc.Format("status.fileOpened", document.DisplayName, document.LineCount));
     }
@@ -396,12 +396,42 @@ public partial class EditorHostControl : UserControl
     public void OpenDocument(TextDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
+        TrackDocument(document);
+
+        ActivateDocument(document);
+    }
+
+    private void TrackDocument(TextDocument document)
+    {
         if (!_openDocuments.Contains(document))
         {
             _openDocuments.Add(document);
+            document.FilePathChanged += OnDocumentFilePathChanged;
         }
+    }
 
-        ActivateDocument(document);
+    private void OnDocumentFilePathChanged(object? sender, TextDocumentMetadataChangedEventArgs e)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (sender is not TextDocument doc || !_openDocuments.Contains(doc))
+            {
+                return;
+            }
+
+            RebuildTabs();
+            if (doc == _activeDocument)
+            {
+                var kind = _viewerKinds.TryGetValue(doc, out var k) ? k : FileViewerKind.Text;
+                if (kind == FileViewerKind.Text)
+                {
+                    UpdatePreviewAvailability();
+                    ScheduleNavigationRefresh(immediate: true);
+                    UpdateSqlToolbarVisibility(doc);
+                    _ = RefreshGitGutterAsync(doc);
+                }
+            }
+        });
     }
 
     public void CloseDocument(TextDocument document)
@@ -443,6 +473,7 @@ public partial class EditorHostControl : UserControl
         }
 
         _openDocuments.RemoveAt(index);
+        document.FilePathChanged -= OnDocumentFilePathChanged;
         _viewerKinds.Remove(document);
         if (_activeDocument == document)
         {
