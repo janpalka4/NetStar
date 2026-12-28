@@ -25,6 +25,7 @@ public sealed class CSharpWorkspaceService : IDisposable
     private readonly HashSet<string> _additionalReferencePaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (DocumentId RoslynId, int Version)> _documentsById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DocumentId> _documentsByPath = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<DocumentId, ProjectId> _fileBasedProjectByDocument = new();
     private long _changeGeneration;
     private bool _disposed;
 
@@ -59,6 +60,90 @@ public sealed class CSharpWorkspaceService : IDisposable
         global using Microsoft.Extensions.Logging;
         """;
 
+    public static CSharpParseOptions CreateParseOptions(bool enableFileBasedProgram = false)
+    {
+        var options = new CSharpParseOptions(LanguageVersion.Latest);
+        return enableFileBasedProgram
+            ? options.WithFeatures([new KeyValuePair<string, string>("FileBasedProgram", "true")])
+            : options;
+    }
+
+    public bool IsStandaloneFileBasedProgram(string? filePath)
+    {
+        lock (_gate)
+        {
+            return IsStandaloneFileBasedProgram(filePath, _solutionRoot);
+        }
+    }
+
+    /// <summary>
+    /// Returns <c>true</c> when <paramref name="filePath"/> is a standalone C# file
+    /// outside any MSBuild project (<c>*.csproj</c>, <c>*.fsproj</c>, <c>*.vbproj</c>).
+    /// A <c>.sln</c>/<c>.slnx</c> file in a parent directory does not compile loose <c>.cs</c> files directly,
+    /// so standalone scripts placed alongside a solution are still treated as file-based apps.
+    /// </summary>
+    public static bool IsStandaloneFileBasedProgram(string? filePath, string? solutionRoot)
+    {
+        if (!string.IsNullOrWhiteSpace(filePath) && Path.IsPathRooted(filePath))
+        {
+            var fullFilePath = NormalizePath(filePath);
+            var dir = Path.GetDirectoryName(fullFilePath);
+            while (!string.IsNullOrEmpty(dir))
+            {
+                if (DirectoryHasProjectFile(dir))
+                {
+                    return false;
+                }
+
+                var parent = Path.GetDirectoryName(dir);
+                if (string.Equals(parent, dir, StringComparison.Ordinal))
+                {
+                    break;
+                }
+
+                dir = parent;
+            }
+
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(solutionRoot) &&
+            ProjectAssetsReferenceLoader.EnumerateProjectFiles(solutionRoot).Any())
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool DirectoryHasProjectFile(string directory)
+    {
+        try
+        {
+            if (!Directory.Exists(directory))
+            {
+                return false;
+            }
+
+            foreach (var entry in Directory.EnumerateFiles(directory))
+            {
+                var ext = Path.GetExtension(entry);
+                if (ext.Equals(".csproj", StringComparison.OrdinalIgnoreCase)
+                    || ext.Equals(".fsproj", StringComparison.OrdinalIgnoreCase)
+                    || ext.Equals(".vbproj", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore unreadable directories.
+        }
+
+        return false;
+    }
+
     public CSharpWorkspaceService()
     {
         _projectId = ProjectId.CreateNewId("NetStar.CSharp.Analysis");
@@ -77,7 +162,7 @@ public sealed class CSharpWorkspaceService : IDisposable
             name: "NetStar.CSharp.Analysis",
             assemblyName: "NetStar.CSharp.Analysis",
             language: LanguageNames.CSharp,
-            parseOptions: new CSharpParseOptions(LanguageVersion.Latest),
+            parseOptions: CreateParseOptions(enableFileBasedProgram: false),
             compilationOptions: new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable),
@@ -232,7 +317,7 @@ public sealed class CSharpWorkspaceService : IDisposable
                 _documentsById.Remove(key);
             }
 
-            var solution = _workspace.CurrentSolution.RemoveDocument(roslynId);
+            var solution = RemoveDocumentFromSolution(_workspace.CurrentSolution, roslynId);
             _workspace.TryApplyChanges(solution);
             Interlocked.Increment(ref _changeGeneration);
             return true;
@@ -270,7 +355,7 @@ public sealed class CSharpWorkspaceService : IDisposable
             {
                 _documentsByPath.Remove(path);
                 removedIds.Add(roslynId);
-                solution = solution.RemoveDocument(roslynId);
+                solution = RemoveDocumentFromSolution(solution, roslynId);
             }
 
             var staleKeys = _documentsById
@@ -308,7 +393,7 @@ public sealed class CSharpWorkspaceService : IDisposable
                 _documentsByPath.Remove(NormalizePath(doc.FilePath));
             }
 
-            var solution = _workspace.CurrentSolution.RemoveDocument(existing.RoslynId);
+            var solution = RemoveDocumentFromSolution(_workspace.CurrentSolution, existing.RoslynId);
             _workspace.TryApplyChanges(solution);
         }
     }
@@ -731,10 +816,10 @@ public sealed class CSharpWorkspaceService : IDisposable
                 return;
             }
 
-            var project = _workspace.CurrentSolution.GetProject(_projectId);
+            var solution = _workspace.CurrentSolution;
+            var project = solution.GetProject(_projectId);
             if (project is not null)
             {
-                var solution = _workspace.CurrentSolution;
                 foreach (var docId in project.DocumentIds.ToList())
                 {
                     if (docId == _implicitUsingsDocumentId)
@@ -744,9 +829,18 @@ public sealed class CSharpWorkspaceService : IDisposable
 
                     solution = solution.RemoveDocument(docId);
                 }
-
-                _workspace.TryApplyChanges(solution);
             }
+
+            foreach (var fbProjectId in _fileBasedProjectByDocument.Values.Distinct().ToList())
+            {
+                if (solution.ContainsProject(fbProjectId))
+                {
+                    solution = solution.RemoveProject(fbProjectId);
+                }
+            }
+
+            _fileBasedProjectByDocument.Clear();
+            _workspace.TryApplyChanges(solution);
 
             _documentsById.Clear();
             _documentsByPath.Clear();
@@ -766,6 +860,44 @@ public sealed class CSharpWorkspaceService : IDisposable
         return roslynDocument.GetSemanticModelAsync(cancellationToken);
     }
 
+    private bool ShouldUseFileBasedProgram(string? filePath, string text) =>
+        IsStandaloneFileBasedProgram(filePath, _solutionRoot) && HasFileBasedDirective(text);
+
+    private static bool HasFileBasedDirective(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        var i = 0;
+        var length = text.Length;
+        while (i < length)
+        {
+            while (i < length && text[i] is ' ' or '\t')
+            {
+                i++;
+            }
+
+            if (i + 1 < length && text[i] == '#' && text[i + 1] == ':')
+            {
+                return true;
+            }
+
+            while (i < length && text[i] is not '\n' and not '\r')
+            {
+                i++;
+            }
+
+            while (i < length && text[i] is '\n' or '\r')
+            {
+                i++;
+            }
+        }
+
+        return false;
+    }
+
     private Document UpdateDocumentText(
         DocumentId roslynId,
         string documentKey,
@@ -773,6 +905,22 @@ public sealed class CSharpWorkspaceService : IDisposable
         string text,
         Document fallback)
     {
+        var isCurrentlyFileBased = _fileBasedProjectByDocument.ContainsKey(roslynId);
+        var shouldBeFileBased = ShouldUseFileBasedProgram(fallback.FilePath, text);
+        if (isCurrentlyFileBased != shouldBeFileBased)
+        {
+            var filePath = fallback.FilePath;
+            var solution = RemoveDocumentFromSolution(_workspace.CurrentSolution, roslynId);
+            if (!string.IsNullOrWhiteSpace(filePath))
+            {
+                _documentsByPath.Remove(NormalizePath(filePath));
+            }
+
+            _documentsById.Remove(documentKey);
+            _workspace.TryApplyChanges(solution);
+            return AddDocumentInternal(documentKey, filePath, text, version);
+        }
+
         var updatedText = SourceText.From(text);
         var updatedSolution = _workspace.CurrentSolution.WithDocumentText(roslynId, updatedText);
         if (_workspace.TryApplyChanges(updatedSolution))
@@ -785,14 +933,62 @@ public sealed class CSharpWorkspaceService : IDisposable
         return fallback.WithText(updatedText);
     }
 
+    private Solution RemoveDocumentFromSolution(Solution solution, DocumentId roslynId)
+    {
+        if (_fileBasedProjectByDocument.Remove(roslynId, out var fbProjectId) &&
+            solution.ContainsProject(fbProjectId))
+        {
+            return solution.RemoveProject(fbProjectId);
+        }
+
+        return solution.ContainsDocument(roslynId)
+            ? solution.RemoveDocument(roslynId)
+            : solution;
+    }
+
     private Document AddDocumentInternal(string? documentKey, string? filePath, string text, int version)
     {
-        var roslynId = DocumentId.CreateNewId(_projectId, debugName: filePath);
+        var isFileBased = ShouldUseFileBasedProgram(filePath, text);
+        var normalizedPath = string.IsNullOrWhiteSpace(filePath) ? null : NormalizePath(filePath);
+        ProjectId targetProjectId;
+        var solution = _workspace.CurrentSolution;
+
+        if (isFileBased)
+        {
+            targetProjectId = ProjectId.CreateNewId("NetStar.CSharp.FileBased");
+            var fbProjectInfo = ProjectInfo.Create(
+                targetProjectId,
+                VersionStamp.Create(),
+                name: "NetStar.CSharp.FileBased",
+                assemblyName: "NetStar.CSharp.FileBased",
+                language: LanguageNames.CSharp,
+                parseOptions: CreateParseOptions(enableFileBasedProgram: true),
+                compilationOptions: new CSharpCompilationOptions(
+                    OutputKind.ConsoleApplication,
+                    nullableContextOptions: NullableContextOptions.Enable),
+                metadataReferences: _defaultReferences);
+
+            solution = solution.AddProject(fbProjectInfo);
+
+            var usingsDocId = DocumentId.CreateNewId(targetProjectId, debugName: "__NetStarFileBasedImplicitUsings.g.cs");
+            var usingsInfo = DocumentInfo.Create(
+                usingsDocId,
+                name: "__NetStarFileBasedImplicitUsings.g.cs",
+                loader: TextLoader.From(TextAndVersion.Create(
+                    SourceText.From(ImplicitUsingsSource),
+                    VersionStamp.Create())));
+            solution = solution.AddDocument(usingsInfo);
+        }
+        else
+        {
+            targetProjectId = _projectId;
+        }
+
+        var roslynId = DocumentId.CreateNewId(targetProjectId, debugName: filePath);
         var fileName = string.IsNullOrWhiteSpace(filePath)
             ? $"{documentKey ?? roslynId.Id.ToString("N")}.cs"
             : Path.GetFileName(filePath);
 
-        var normalizedPath = string.IsNullOrWhiteSpace(filePath) ? null : NormalizePath(filePath);
         var documentInfo = DocumentInfo.Create(
             roslynId,
             name: fileName,
@@ -802,9 +998,14 @@ public sealed class CSharpWorkspaceService : IDisposable
                 normalizedPath)),
             filePath: normalizedPath);
 
-        var addedSolution = _workspace.CurrentSolution.AddDocument(documentInfo);
+        var addedSolution = solution.AddDocument(documentInfo);
         _workspace.TryApplyChanges(addedSolution);
         Interlocked.Increment(ref _changeGeneration);
+
+        if (isFileBased)
+        {
+            _fileBasedProjectByDocument[roslynId] = targetProjectId;
+        }
 
         if (!string.IsNullOrEmpty(documentKey))
         {
@@ -886,6 +1087,7 @@ public sealed class CSharpWorkspaceService : IDisposable
             _disposed = true;
             _documentsById.Clear();
             _documentsByPath.Clear();
+            _fileBasedProjectByDocument.Clear();
             Interlocked.Increment(ref _changeGeneration);
             _workspace.Dispose();
         }

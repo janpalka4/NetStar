@@ -107,7 +107,8 @@ public sealed class CSharpCodeCleanupProvider : ICodeCleanupProvider
             }
             else
             {
-                root = CSharpSyntaxTree.ParseText(current, new CSharpParseOptions(LanguageVersion.Latest), cancellationToken: cancellationToken).GetRoot(cancellationToken);
+                var parseOptions = CSharpWorkspaceService.CreateParseOptions(_workspaceService.IsStandaloneFileBasedProgram(filePath));
+                root = CSharpSyntaxTree.ParseText(current, parseOptions, cancellationToken: cancellationToken).GetRoot(cancellationToken);
             }
 
             if (root is not null)
@@ -126,7 +127,7 @@ public sealed class CSharpCodeCleanupProvider : ICodeCleanupProvider
             var expectedNs = CSharpNamespaceHelper.ComputeExpectedNamespace(filePath);
             if (!string.IsNullOrWhiteSpace(expectedNs))
             {
-                var nsRoot = CSharpSyntaxTree.ParseText(current, new CSharpParseOptions(LanguageVersion.Latest), cancellationToken: cancellationToken).GetRoot(cancellationToken);
+                var nsRoot = CSharpSyntaxTree.ParseText(current, CSharpWorkspaceService.CreateParseOptions(_workspaceService.IsStandaloneFileBasedProgram(filePath)), cancellationToken: cancellationToken).GetRoot(cancellationToken);
                 var nsEdits = CSharpNamespaceHelper.CreateNamespaceEdits(nsRoot, current, expectedNs);
                 if (nsEdits.Count > 0)
                 {
@@ -138,7 +139,7 @@ public sealed class CSharpCodeCleanupProvider : ICodeCleanupProvider
         // 3. Convert block-scoped namespace to file-scoped namespace.
         if (profile.UseFileScopedNamespaces)
         {
-            var blockRoot = CSharpSyntaxTree.ParseText(current, new CSharpParseOptions(LanguageVersion.Latest), cancellationToken: cancellationToken).GetRoot(cancellationToken);
+            var blockRoot = CSharpSyntaxTree.ParseText(current, CSharpWorkspaceService.CreateParseOptions(_workspaceService.IsStandaloneFileBasedProgram(filePath)), cancellationToken: cancellationToken).GetRoot(cancellationToken);
             var fileScopedEdits = CSharpUsingCleanupHelper.CreateBlockToFileScopedNamespaceEdits(blockRoot, current);
             if (fileScopedEdits.Count > 0)
             {
@@ -149,7 +150,7 @@ public sealed class CSharpCodeCleanupProvider : ICodeCleanupProvider
         // 4. Convert explicit local types to `var` if requested.
         if (profile.UseVar)
         {
-            var varRoot = CSharpSyntaxTree.ParseText(current, new CSharpParseOptions(LanguageVersion.Latest), cancellationToken: cancellationToken).GetRoot(cancellationToken);
+            var varRoot = CSharpSyntaxTree.ParseText(current, CSharpWorkspaceService.CreateParseOptions(_workspaceService.IsStandaloneFileBasedProgram(filePath)), cancellationToken: cancellationToken).GetRoot(cancellationToken);
             var varEdits = CSharpRefactoringHelper.CreateUseVarEditsForDocument(varRoot);
             if (varEdits.Count > 0)
             {

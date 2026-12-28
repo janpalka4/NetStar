@@ -99,6 +99,10 @@ public sealed class CSharpSemanticHighlightProvider : ISemanticHighlightProvider
             {
                 spans.Add(new HighlightSpan(trivia.Span.Start, trivia.Span.Length, HighlightClassifications.Comment));
             }
+            else if (trivia.IsKind(SyntaxKind.IgnoredDirectiveTrivia))
+            {
+                CSharpSyntaxHighlighter.AddFileBasedDirectiveSpans(trivia.ToString(), trivia.Span.Start, spans);
+            }
         }
     }
 
