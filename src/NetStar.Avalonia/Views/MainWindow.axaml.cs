@@ -77,8 +77,7 @@ public partial class MainWindow : Window
     private bool _isPromptingUnsavedOnClose;
     private Key? _pendingChordPrefix;
     private DateTime _pendingChordExpiresUtc;
-    private readonly StackPanel _outputLogPanel = new() { Spacing = 4, Margin = new Thickness(0, 0, 0, 12) };
-    private ScrollViewer? _outputScrollViewer;
+    private readonly OutputLogControl _outputLogControl = new();
     private readonly TextBlock _emptyEditorText = new()
     {
         FontSize = 13,
@@ -204,6 +203,9 @@ public partial class MainWindow : Window
         _callHierarchyPanel.NavigateRequested += OnNavigateRequested;
         _errorListPanel.NavigateRequested += OnNavigateRequested;
         _terminalControl.FileLinkClicked += OnNavigateRequested;
+        _outputLogControl.AttachThemeService(_themeService);
+        _outputLogControl.FileLinkClicked += OnNavigateRequested;
+        _outputLogControl.UrlClicked += OnOutputUrlClicked;
 
         if (_workspaceContext is not null)
         {
@@ -466,22 +468,33 @@ public partial class MainWindow : Window
             Content = "Open External Terminal",
             Classes = { "ghost" },
             FontSize = 11.5,
-            Height = 24,
-            Padding = new Thickness(8, 2),
+            MinHeight = 26,
+            Padding = new Thickness(8, 3),
             VerticalContentAlignment = VerticalAlignment.Center
         };
         openExtTermBtn.Click += (_, _) => OpenExternalTerminal();
+
+        var copyAllBtn = new Button
+        {
+            Content = "Copy All",
+            Classes = { "ghost" },
+            FontSize = 11.5,
+            MinHeight = 26,
+            Padding = new Thickness(8, 3),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        copyAllBtn.Click += async (_, _) => await _outputLogControl.CopyAllAsync();
 
         var clearBtn = new Button
         {
             Content = "Clear",
             Classes = { "ghost" },
             FontSize = 11.5,
-            Height = 24,
-            Padding = new Thickness(8, 2),
+            MinHeight = 26,
+            Padding = new Thickness(8, 3),
             VerticalContentAlignment = VerticalAlignment.Center
         };
-        clearBtn.Click += (_, _) => _outputLogPanel.Children.Clear();
+        clearBtn.Click += (_, _) => _outputLogControl.Clear();
 
         var toolbar = new Border
         {
@@ -492,23 +505,32 @@ public partial class MainWindow : Window
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Spacing = 6,
-                Children = { openExtTermBtn, clearBtn }
+                Children = { openExtTermBtn, copyAllBtn, clearBtn }
             }
         };
         toolbar.Bind(Border.BorderBrushProperty, toolbar.GetResourceObservable("Theme.Border"));
 
-        _outputScrollViewer = new ScrollViewer
-        {
-            Padding = new Thickness(12, 8, 12, 12),
-            Content = _outputLogPanel
-        };
-
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         Grid.SetRow(toolbar, 0);
-        Grid.SetRow(_outputScrollViewer, 1);
+        Grid.SetRow(_outputLogControl, 1);
         root.Children.Add(toolbar);
-        root.Children.Add(_outputScrollViewer);
+        root.Children.Add(_outputLogControl);
         return root;
+    }
+
+    private void OnOutputUrlClicked(object? sender, string url)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url)
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            AppendOutput($"Failed to open URL '{url}': {ex.Message}", isError: true);
+        }
     }
 
     private void OpenExternalTerminal()
@@ -610,121 +632,7 @@ public partial class MainWindow : Window
 
     private void AppendOutput(string message, bool isError = false)
     {
-        var timestamp = DateTime.Now.ToString("HH:mm:ss");
-        var block = new SelectableTextBlock
-        {
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            FontFamily = new FontFamily("JetBrains Mono, Cascadia Code, Fira Code, monospace")
-        };
-
-        var inlines = block.Inlines ??= new global::Avalonia.Controls.Documents.InlineCollection();
-
-        var tsRun = new global::Avalonia.Controls.Documents.Run($"[{timestamp}] ");
-        if (this.TryFindResource("Theme.MutedForeground", ActualThemeVariant, out var mutedRes) && mutedRes is IBrush mutedBrush)
-        {
-            tsRun.Foreground = mutedBrush;
-        }
-        inlines.Add(tsRun);
-
-        var defaultFg = isError && this.TryFindResource("Token.Diagnostic.Error", ActualThemeVariant, out var errRes) && errRes is IBrush errBrush
-            ? errBrush
-            : (this.TryFindResource("Theme.Foreground", ActualThemeVariant, out var fgRes) && fgRes is IBrush fgBrush ? fgBrush : null);
-
-        var segments = NetStar.Core.Terminal.AnsiTextParser.Parse(message);
-        foreach (var seg in segments)
-        {
-            IBrush? segBrush = defaultFg;
-            if (!string.IsNullOrEmpty(seg.ForegroundHex) && Color.TryParse(seg.ForegroundHex, out var color))
-            {
-                segBrush = new SolidColorBrush(color);
-            }
-
-            var links = NetStar.Core.Terminal.TerminalLinkDetector.Detect(seg.Text, _currentTargetPath);
-            if (links.Count == 0)
-            {
-                var run = new global::Avalonia.Controls.Documents.Run(seg.Text)
-                {
-                    Foreground = segBrush,
-                    FontWeight = seg.Bold ? FontWeight.SemiBold : FontWeight.Normal,
-                    TextDecorations = seg.Underline ? TextDecorations.Underline : null
-                };
-                inlines.Add(run);
-                continue;
-            }
-
-            var pos = 0;
-            foreach (var link in links)
-            {
-                if (link.Start > pos)
-                {
-                    var plain = seg.Text[pos..link.Start];
-                    inlines.Add(new global::Avalonia.Controls.Documents.Run(plain)
-                    {
-                        Foreground = segBrush,
-                        FontWeight = seg.Bold ? FontWeight.SemiBold : FontWeight.Normal
-                    });
-                }
-
-                var linkText = seg.Text.Substring(link.Start, link.Length);
-                var linkBtn = new Button
-                {
-                    Content = new TextBlock
-                    {
-                        Text = linkText,
-                        FontSize = 12,
-                        TextDecorations = TextDecorations.Underline
-                    },
-                    Padding = new Thickness(0),
-                    Margin = new Thickness(0),
-                    BorderThickness = new Thickness(0),
-                    Background = Brushes.Transparent,
-                    Cursor = new Cursor(StandardCursorType.Hand),
-                    VerticalAlignment = VerticalAlignment.Bottom
-                };
-                linkBtn.Bind(Button.ForegroundProperty, linkBtn.GetResourceObservable("Token.Syntax.Type"));
-                if (link.Kind == NetStar.Core.Terminal.TerminalLinkKind.Url)
-                {
-                    var url = link.Target;
-                    linkBtn.Click += (_, _) =>
-                    {
-                        try
-                        {
-                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url)
-                            {
-                                UseShellExecute = true
-                            });
-                        }
-                        catch (Exception ex)
-                        {
-                            AppendOutput($"Failed to open URL '{url}': {ex.Message}", isError: true);
-                        }
-                    };
-                }
-                else
-                {
-                    var file = link.Target;
-                    var line = link.Line;
-                    var col = link.Column;
-                    linkBtn.Click += (_, _) => OnNavigateRequested(this, (file, line, col));
-                }
-
-                inlines.Add(new global::Avalonia.Controls.Documents.InlineUIContainer(linkBtn));
-                pos = link.Start + link.Length;
-            }
-
-            if (pos < seg.Text.Length)
-            {
-                inlines.Add(new global::Avalonia.Controls.Documents.Run(seg.Text[pos..])
-                {
-                    Foreground = segBrush,
-                    FontWeight = seg.Bold ? FontWeight.SemiBold : FontWeight.Normal
-                });
-            }
-        }
-
-        _outputLogPanel.Children.Add(block);
-        Dispatcher.UIThread.Post(() => _outputScrollViewer?.ScrollToEnd(), DispatcherPriority.Loaded);
+        _outputLogControl.Append(message, isError, _currentTargetPath);
     }
 
     private async void OnNewProjectClicked(object? sender, RoutedEventArgs e)
