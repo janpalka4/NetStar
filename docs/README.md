@@ -4,7 +4,9 @@
 
 ## Screenshots
 
+![NetStar IDE profiling](screenshots/main-window-profiler.png)
 ![NetStar IDE](screenshots/main-window.png)
+![NetStar IDE debugging](screenshots/main-window-debug.png)
 
 ## Highlights
 
