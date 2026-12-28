@@ -26,6 +26,9 @@ public sealed class CSharpWorkspaceService : IDisposable
     private readonly Dictionary<string, (DocumentId RoslynId, int Version)> _documentsById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DocumentId> _documentsByPath = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<DocumentId, ProjectId> _fileBasedProjectByDocument = new();
+    private readonly Dictionary<ProjectId, string> _fileBasedPackageKeyByProject = new();
+    private readonly Dictionary<string, MetadataReference> _metadataReferenceCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly string? _nuGetPackagesRoot;
     private long _changeGeneration;
     private bool _disposed;
 
@@ -144,8 +147,13 @@ public sealed class CSharpWorkspaceService : IDisposable
         return false;
     }
 
-    public CSharpWorkspaceService()
+    public CSharpWorkspaceService() : this(nuGetPackagesRoot: null)
     {
+    }
+
+    public CSharpWorkspaceService(string? nuGetPackagesRoot)
+    {
+        _nuGetPackagesRoot = nuGetPackagesRoot;
         _projectId = ProjectId.CreateNewId("NetStar.CSharp.Analysis");
         _defaultReferences = CreateDefaultReferences();
         foreach (var reference in _defaultReferences)
@@ -840,6 +848,7 @@ public sealed class CSharpWorkspaceService : IDisposable
             }
 
             _fileBasedProjectByDocument.Clear();
+            _fileBasedPackageKeyByProject.Clear();
             _workspace.TryApplyChanges(solution);
 
             _documentsById.Clear();
@@ -923,6 +932,18 @@ public sealed class CSharpWorkspaceService : IDisposable
 
         var updatedText = SourceText.From(text);
         var updatedSolution = _workspace.CurrentSolution.WithDocumentText(roslynId, updatedText);
+        if (isCurrentlyFileBased && _fileBasedProjectByDocument.TryGetValue(roslynId, out var fbProjectId))
+        {
+            var newPackageKey = ComputeFileBasedPackageKey(text);
+            if (!_fileBasedPackageKeyByProject.TryGetValue(fbProjectId, out var existingKey) ||
+                !string.Equals(existingKey, newPackageKey, StringComparison.Ordinal))
+            {
+                var updatedRefs = BuildFileBasedMetadataReferences(text);
+                updatedSolution = updatedSolution.WithProjectMetadataReferences(fbProjectId, updatedRefs);
+                _fileBasedPackageKeyByProject[fbProjectId] = newPackageKey;
+            }
+        }
+
         if (_workspace.TryApplyChanges(updatedSolution))
         {
             _documentsById[documentKey] = (roslynId, version);
@@ -935,10 +956,13 @@ public sealed class CSharpWorkspaceService : IDisposable
 
     private Solution RemoveDocumentFromSolution(Solution solution, DocumentId roslynId)
     {
-        if (_fileBasedProjectByDocument.Remove(roslynId, out var fbProjectId) &&
-            solution.ContainsProject(fbProjectId))
+        if (_fileBasedProjectByDocument.Remove(roslynId, out var fbProjectId))
         {
-            return solution.RemoveProject(fbProjectId);
+            _fileBasedPackageKeyByProject.Remove(fbProjectId);
+            if (solution.ContainsProject(fbProjectId))
+            {
+                return solution.RemoveProject(fbProjectId);
+            }
         }
 
         return solution.ContainsDocument(roslynId)
@@ -946,16 +970,69 @@ public sealed class CSharpWorkspaceService : IDisposable
             : solution;
     }
 
+    private static string ComputeFileBasedPackageKey(string sourceText)
+    {
+        var directives = FileBasedPackageReferenceResolver.ParsePackageDirectives(sourceText);
+        if (directives.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        return string.Join(";", directives.Select(d => $"{d.Id.ToLowerInvariant()}@{d.Version?.ToLowerInvariant() ?? "*"}"));
+    }
+
+    private IReadOnlyList<MetadataReference> BuildFileBasedMetadataReferences(string sourceText)
+    {
+        var dllPaths = FileBasedPackageReferenceResolver.ResolveReferenceAssemblies(sourceText, _nuGetPackagesRoot);
+        if (dllPaths.Count == 0)
+        {
+            return _defaultReferences;
+        }
+
+        var refs = new List<MetadataReference>(_defaultReferences.Count + dllPaths.Count);
+        refs.AddRange(_defaultReferences);
+        var seenNames = new HashSet<string>(_defaultReferenceNames, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var path in dllPaths)
+        {
+            var fileName = Path.GetFileName(path);
+            if (!seenNames.Add(fileName))
+            {
+                continue;
+            }
+
+            if (!_metadataReferenceCache.TryGetValue(path, out var metadataRef))
+            {
+                try
+                {
+                    metadataRef = MetadataReference.CreateFromFile(path);
+                    _metadataReferenceCache[path] = metadataRef;
+                }
+                catch
+                {
+                    continue;
+                }
+            }
+
+            refs.Add(metadataRef);
+        }
+
+        return refs;
+    }
+
     private Document AddDocumentInternal(string? documentKey, string? filePath, string text, int version)
     {
         var isFileBased = ShouldUseFileBasedProgram(filePath, text);
         var normalizedPath = string.IsNullOrWhiteSpace(filePath) ? null : NormalizePath(filePath);
         ProjectId targetProjectId;
+        string? fileBasedPackageKey = null;
         var solution = _workspace.CurrentSolution;
 
         if (isFileBased)
         {
             targetProjectId = ProjectId.CreateNewId("NetStar.CSharp.FileBased");
+            fileBasedPackageKey = ComputeFileBasedPackageKey(text);
+            var fbReferences = BuildFileBasedMetadataReferences(text);
             var fbProjectInfo = ProjectInfo.Create(
                 targetProjectId,
                 VersionStamp.Create(),
@@ -966,7 +1043,7 @@ public sealed class CSharpWorkspaceService : IDisposable
                 compilationOptions: new CSharpCompilationOptions(
                     OutputKind.ConsoleApplication,
                     nullableContextOptions: NullableContextOptions.Enable),
-                metadataReferences: _defaultReferences);
+                metadataReferences: fbReferences);
 
             solution = solution.AddProject(fbProjectInfo);
 
@@ -1005,6 +1082,7 @@ public sealed class CSharpWorkspaceService : IDisposable
         if (isFileBased)
         {
             _fileBasedProjectByDocument[roslynId] = targetProjectId;
+            _fileBasedPackageKeyByProject[targetProjectId] = fileBasedPackageKey ?? string.Empty;
         }
 
         if (!string.IsNullOrEmpty(documentKey))
@@ -1088,6 +1166,8 @@ public sealed class CSharpWorkspaceService : IDisposable
             _documentsById.Clear();
             _documentsByPath.Clear();
             _fileBasedProjectByDocument.Clear();
+            _fileBasedPackageKeyByProject.Clear();
+            _metadataReferenceCache.Clear();
             Interlocked.Increment(ref _changeGeneration);
             _workspace.Dispose();
         }
